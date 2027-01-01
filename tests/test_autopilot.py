@@ -6,6 +6,7 @@ from urllib.parse import parse_qs, urlsplit
 import httpx
 import pytest
 from ravenhall.autopilot import pilot, poster, rewards
+from ravenhall.rules import google
 from ravenhall.core import db, jobs
 from ravenhall.media import moments  # noqa: F401
 from ravenhall.publishing import desk
@@ -304,6 +305,11 @@ def test_page_and_keys(me, web_client, monkeypatch):
     page = me.get("/autopilot").text
     assert "q" * 30 not in page and me.get("/health").status_code == 200
     assert "right+key" in me.post("/autopilot/key", data={"name": "ANTHROPIC_API_KEY", "key": "hello"}, headers=H).headers["location"].replace("%20", "+")
+    monkeypatch.setattr(google, "http", lambda: httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(200 if r.headers["x-goog-api-key"][0] == "A" else 403, json={}))))
+    assert "rejected" in me.post("/autopilot/key", data={"name": "GEMINI_API_KEY", "key": "B" * 39}, headers=H).headers["location"]
+    me.post("/autopilot/key", data={"name": "GEMINI_API_KEY", "key": "A" * 39}, headers=H)
+    page = me.get("/autopilot").text
+    assert "A" * 39 not in page and "0 of 20 clip checks" in page and "approves nothing" in page and "Google's free AI" in me.get("/health").text
     monkeypatch.setattr(poster, "client", lambda: httpx.Client(base_url=poster.API, transport=httpx.MockTransport(
         lambda r: httpx.Response(200, json={"profiles": [{"username": "me", "social_accounts": {"tiktok": {"handle": "x"}, "instagram": ""}}]}))))
     me.post("/autopilot/key", data={"name": "UPLOAD_POST_KEY", "key": "u" * 40}, headers=H)

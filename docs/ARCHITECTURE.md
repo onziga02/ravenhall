@@ -18,7 +18,7 @@ RAVENHALL is one application on one server. Each part has a single job and hands
 | Dashboard | FastAPI web app, phone-friendly | You will post and submit from your phone |
 | Video | FFmpeg | Reliable, free, and already suited to cutting, reframing and captions |
 | Speech to text | Whisper on our own server | No fee per minute of footage |
-| AI judgement | Claude API | Reads briefs and understands what a moment means |
+| AI judgement | Google's free Gemini API, or the Claude API | Reads briefs and understands what a moment means. The free one has daily limits, and must pass a test on your own clips before it may approve any |
 | Files | Server disk first, cloud storage later | Cheap to start, and only one module changes when we move |
 | Packaging | Docker | The same setup runs on a test machine and the real server |
 
@@ -110,7 +110,7 @@ The posting step is a replaceable connector. If an approved scheduling service f
 | A job fails | It retries with longer waits, then asks for help |
 | The server restarts | Unfinished jobs resume, without making duplicates |
 | A rule is unclear | The campaign waits for your answer |
-| AI costs reach your limit | New AI work stops and existing clips continue |
+| AI costs or the free daily allowance reach the limit | New AI work stops and existing clips continue |
 | Storage fills up | New downloads stop, and footage from closed campaigns is offered for deletion |
 
 ## Security

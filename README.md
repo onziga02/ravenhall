@@ -43,7 +43,7 @@ YouTube links are not downloaded, because YouTube doesn't allow it. Ask the camp
 3. Choose the video on the campaign's page, and say where the campaign gave it to you.
 4. Review the suggestions under **Footage**.
 
-The first video also downloads the speech model (about 500 MB). Speech is read on your own computer, and the video never leaves it. With a Claude API key, the text of the speech is sent to Claude to choose moments. Without one, a basic finder judges wording and rhythm only.
+The first video also downloads the speech model (about 500 MB). Speech is read on your own computer, and the video never leaves it. With an AI key, the text of the speech is sent to that AI to choose moments. Without one, a basic finder judges wording and rhythm only.
 
 ## Review finished clips
 
@@ -51,7 +51,7 @@ RAVENHALL makes clips from the three strongest moments of each video without ask
 
 - A clip that breaks a rule, or has an unanswered rule, can't be approved.
 - Required words, tags and #ad are added to every caption by code.
-- With a Claude API key, Claude also checks written rules, using the spoken words and still pictures from the clip. Anything it isn't sure of is left for you. Without a key, you check those rules yourself.
+- With an AI key, the AI also checks written rules, using the spoken words and still pictures from the clip. Anything it isn't sure of is left for you. Without a key, you check those rules yourself.
 - Switch on the platform's own paid-partnership label when you post.
 
 ## Post and submit
@@ -66,10 +66,10 @@ The browser add-on shows a reminder when a clip is ready, and again at about 20 
 
 ## Turn on the autopilot
 
-Open **Autopilot** and finish its four steps: a Claude API key, your Content Rewards sign-in (choose **Read and write**), an [Upload-Post](https://www.upload-post.com/) key with your social accounts linked there, and the browser add-on. Then press **Start**. Before that, nothing is joined, posted or submitted for you. Starting means it accepts each campaign's terms in your name.
+Open **Autopilot** and finish its four steps: a free Google AI key, your Content Rewards sign-in (choose **Read and write**), an [Upload-Post](https://www.upload-post.com/) key with your social accounts linked there, and the browser add-on. Then press **Start**. Before that, nothing is joined, posted or submitted for you. Starting means it accepts each campaign's terms in your name.
 
 - **Joining** uses the Join button in your own browser, because Content Rewards has no official way to do it. Their terms don't mention automation either way, so this carries some risk for your account. It stops at anything it doesn't understand.
-- **Approving** happens only when every rule was checked by code or AI and passed.
+- **Approving** happens only when every rule was checked by code or AI and passed. Google's free AI first has to catch every mistake planted in a test on your own clips. Until it does, you approve clips yourself.
 - **Posting** goes through Upload-Post with the paid partnership label switched on where the platform has one. A post is never sent twice, and never sent if its link couldn't be submitted.
 - **Submitting, views, decisions and payouts** use Content Rewards' own service for creators.
 - It stops itself if a post is flagged, or if 3 of the last 5 are rejected. **Stop** stops it at any time.
@@ -91,7 +91,12 @@ To fill in YouTube views automatically, put a YouTube Data API key after `YOUTUB
 
 ## Turn on AI reading
 
-Without a Claude API key, RAVENHALL reads only hard facts (pay, platforms, length, budget) and asks you to confirm the rest. To turn on full reading, create a key in the [Claude Console](https://platform.claude.com/), put it after `ANTHROPIC_API_KEY=` in `.env`, and run `start.bat` again. It uses Claude Opus 5.6, which requires 30-day data retention. Daily spending stops at the limit on the Health page ($2 by default).
+Without an AI key, RAVENHALL reads only hard facts (pay, platforms, length, budget) and asks you to confirm the rest. Save a key on the **Autopilot** page to turn on full reading.
+
+- **Google's free AI** is the normal choice. Make a key in [Google AI Studio](https://aistudio.google.com/apikey) and keep billing off. It uses `gemini-3.5-flash-lite` for reading, moments and captions, and `gemini-3.8-flash` for the check of each finished clip. RAVENHALL stops at 500 and 20 requests a day, the free amounts seen in December 2026, and carries on the next day. Google can change these. On the free plan Google may use what it is sent (rules, speech and still pictures) to improve its products, and its staff may read it.
+- **Claude** costs money for each use. It uses Claude Opus 5.6, which requires 30-day data retention. Daily spending stops at the limit on the Health page ($2 by default).
+
+If both keys are in `.env`, Google's is used.
 
 ## How it behaves
 

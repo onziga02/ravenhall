@@ -1,10 +1,12 @@
-"""Asks Claude to read the meaning of a brief. It can only fill in a form: it has no tools and takes no actions."""
+"""Asks the AI (Claude, or Google's free one) to read the meaning of a brief. It can only fill in a form: it has no tools and takes no actions."""
 from typing import Literal
 
 import anthropic
+import httpx
 from pydantic import BaseModel, Field, ValidationError
 
 from ..core import config, db, jobs
+from . import google
 
 PRICE_IN, PRICE_OUT = 4 / 1e6, 20 / 1e6  # US dollars per token for claude-opus-5-6
 
@@ -55,10 +57,13 @@ def read(brief: str, client=None) -> AIReading:
 
 
 def ask(purpose, system, content, form, client=None):
-    """One question to Claude, answered by filling in `form`. Respects the daily limit and records the cost."""
+    """One question to the AI, answered by filling in `form`. Respects the daily limit and records the cost."""
     with db.tx() as c:
         limit = float(db.settings(c)["ai_daily_limit_usd"])
-        key = db.secret(c, "ANTHROPIC_API_KEY")
+        who, key = config.ai_key(c)
+    if who == "google" and (client is None or isinstance(client, httpx.Client)):
+        return google.ask(purpose, system, content, form, key, client)
+    with db.tx() as c:
         if spent_today(c) >= limit:
             raise jobs.Later(f"The daily AI limit of ${limit:.2f} has been reached.", 60)
     client = client or anthropic.Anthropic(api_key=key)
@@ -71,7 +76,7 @@ def ask(purpose, system, content, form, client=None):
     except ValidationError as e:
         raise RuntimeError("The AI reply was incomplete.") from e
     except (anthropic.AuthenticationError, anthropic.PermissionDeniedError) as e:
-        raise jobs.GiveUp("The Claude API key was rejected. Check it in the .env file.") from e
+        raise jobs.GiveUp("The Claude API key was rejected. Save a new one on the Autopilot page.") from e
     with db.tx() as c:
         c.execute("INSERT INTO ai_usage(purpose,cost_usd) VALUES(%s,%s)",
                   (purpose, r.usage.input_tokens * PRICE_IN + r.usage.output_tokens * PRICE_OUT,))

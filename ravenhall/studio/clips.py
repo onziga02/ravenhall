@@ -7,7 +7,7 @@ from psycopg.types.json import Jsonb
 from ..core import config, db, jobs
 from ..media import ff, moments, vault
 from ..publishing import desk
-from . import captions, check, post
+from . import captions, check, post, trial
 
 STATES = {"making": "Being made", "checking": "Being checked", "passed": "Passed every check", "yours": "Needs your eyes", "questions": "Waiting for your answers",
           "blocked": "Breaks a rule", "failed": "Could not be made", "approved": "Approved", "rejected": "Rejected"}
@@ -119,6 +119,12 @@ def check_clip(clip_id, client=None):
             return
         rules, on = current_rules(c, k["campaign_id"]), platforms(c, k["facts"])
         auto = pilot.may_approve(c, k)
+        tried = not auto or trial.passed(c) or trial.result(c)
+    if not tried:
+        trial.run(client)
+    if auto:
+        with db.tx() as c:
+            auto = trial.passed(c)
     path = path_of(clip_id)
     if not path.is_file():
         raise jobs.GiveUp("The finished clip is missing. Make it again.")

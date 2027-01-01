@@ -133,11 +133,11 @@ def pictures(path, seconds, n=8):
         return [base64.b64encode(p.read_bytes()).decode() for p in sorted(Path(tmp).glob("*.jpg"))]
 
 
-def with_ai(path, seconds, judge, said, texts, client=None):
+def with_ai(path, seconds, judge, said, texts, client=None, purpose="check clip"):
     numbered = "\n".join(f"{i}. {j['label']}: {j['told']}" for i, j in enumerate(judge))
     content = [{"type": "text", "text": f"<rules>\n{numbered}\n</rules>\n\n<said>\n{said}\n</said>\n\n<captions>\n" + "\n\n".join(f"{p}:\n{t}" for p, t in texts.items()) + "\n</captions>"}]
     content += [{"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": d}} for d in pictures(path, seconds)]
-    got = {v.number: v for v in ai.ask("check clip", SYSTEM, content, Verdicts, client).verdicts}
+    got = {v.number: v for v in ai.ask(purpose, SYSTEM, content, Verdicts, client).verdicts}
     return [res(j["label"], {"pass": "pass", "fail": "fail"}.get(got[i].result, "you") if i in got else "you",
                 f"{j['told']} {got[i].note}" if i in got else j["told"]) for i, j in enumerate(judge)]
 

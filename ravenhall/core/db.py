@@ -46,6 +46,7 @@ CREATE TABLE IF NOT EXISTS history(
 CREATE TABLE IF NOT EXISTS ai_usage(
   id bigserial PRIMARY KEY, at timestamptz NOT NULL DEFAULT now(), purpose text NOT NULL, cost_usd numeric NOT NULL);
 CREATE TABLE IF NOT EXISTS settings(key text PRIMARY KEY, value jsonb NOT NULL);
+ALTER TABLE ai_usage ADD COLUMN IF NOT EXISTS model text;
 ALTER TABLE jobs ADD COLUMN IF NOT EXISTS lane text NOT NULL DEFAULT 'main';
 CREATE TABLE IF NOT EXISTS footage(
   id bigserial PRIMARY KEY, campaign_id bigint NOT NULL REFERENCES campaigns ON DELETE CASCADE,
@@ -221,6 +222,10 @@ def _box():
 def set_secret(c, key, value):
     value = _box().encrypt(value.encode()).decode()
     c.execute("INSERT INTO secrets VALUES(%s,%s) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (key, value))
+
+
+def drop_secret(c, key):
+    c.execute("DELETE FROM secrets WHERE key=%s", (key,))
 
 
 def log(c, actor, action, campaign_id=None):

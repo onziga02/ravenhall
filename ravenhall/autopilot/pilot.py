@@ -28,7 +28,7 @@ def linked(c):
 
 
 def connected(c):
-    return bool(db.secret(c, "ANTHROPIC_API_KEY") and rewards.connected(c) and linked(c)["linked"])
+    return bool(config.ai_key(c)[0] and rewards.connected(c) and linked(c)["linked"])
 
 
 def ready(c):
@@ -115,7 +115,7 @@ def may_approve(c, k):
     """True when this clip may be approved without you, so long as AI checks every rule on it."""
     read = c.execute("SELECT read_by FROM briefs WHERE campaign_id=%s ORDER BY version DESC LIMIT 1", (k["campaign_id"],)).fetchone()
     no_post = c.execute("SELECT no_post FROM campaigns WHERE id=%s", (k["campaign_id"],)).fetchone()["no_post"]
-    return bool(on(c) and db.secret(c, "ANTHROPIC_API_KEY") and not no_post and k["cstate"] == "joined" and read and read["read_by"] == "code and AI")
+    return bool(on(c) and config.ai_key(c)[0] and not no_post and k["cstate"] == "joined" and read and read["read_by"] == "code and AI")
 
 
 def another(c, footage_id):

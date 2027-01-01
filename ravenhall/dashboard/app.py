@@ -19,11 +19,12 @@ from .. import pipeline
 from ..autopilot import pilot, poster, rewards
 from ..core import config, db, jobs
 from ..media import downloads, moments, transcribe, vault
+from ..rules import google
 from ..rules.ai import spent_today
 from ..sources import link
 from ..money import books
 from ..publishing import desk
-from ..studio import clips, post
+from ..studio import clips, post, trial
 
 if len(config.DASHBOARD_PASSWORD) < 10 or len(config.SECRET_KEY) < 32:
     raise RuntimeError("Set DASHBOARD_PASSWORD (10+ characters) and SECRET_KEY (32+ characters) before starting.")
@@ -277,11 +278,23 @@ def moment_video(mid: int):
     return FileResponse(p, media_type="video/mp4")
 
 
+def free_use(c):
+    return {k: (google.used_today(c, m), google.LIMITS[m][1]) for k, m in (("light", config.GOOGLE_LIGHT), ("strong", config.GOOGLE_STRONG))}
+
+
+def try_ai(c):
+    """Tests the checker, then checks the clips that are waiting for you."""
+    c.execute("DELETE FROM settings WHERE key='ai_trial'")
+    jobs.enqueue(c, "try_ai", dedupe="try_ai", lane="media")
+    for k in c.execute("SELECT id FROM clips WHERE state='yours' ORDER BY id DESC LIMIT 5").fetchall():
+        jobs.enqueue(c, "check_clip", {"clip_id": k["id"]}, dedupe=f"check-clip:{k['id']}", lane="media")
+
+
 @app.get("/autopilot")
 def autopilot(request: Request):
     with db.tx() as c:
         keep = pilot.linked(c)
-        ctx = dict(cfg=db.settings(c), brake=pilot.brake(c), ready=pilot.ready(c), connected=pilot.connected(c), claude=bool(db.secret(c, "ANTHROPIC_API_KEY")), rewards=rewards.connected(c),
+        ctx = dict(cfg=db.settings(c), brake=pilot.brake(c), ready=pilot.ready(c), connected=pilot.connected(c), ai=config.ai_key(c)[0], free=free_use(c), trial=trial.result(c), rewards=rewards.connected(c),
                    key=bool(db.secret(c, "UPLOAD_POST_KEY")), linked=keep["linked"],
                    addon=pilot.addon_ok(c),
                    stuck=c.execute(desk.ALL + "WHERE p.auto_error IS NOT NULL AND p.state IN ('queued','sending','posted') ORDER BY p.id").fetchall(),
@@ -298,14 +311,19 @@ def autopilot_do(action: str, name: str = Form(""), key: str = Form(""), joins_p
                 return back("/autopilot", "Finish steps 1 to 3 first.")
         pilot.switch(action == "on")
         msg = f"Autopilot is {action}."
-    elif action == "key" and name in ("ANTHROPIC_API_KEY", "UPLOAD_POST_KEY"):
+    elif action == "key" and name in ("GEMINI_API_KEY", "ANTHROPIC_API_KEY", "UPLOAD_POST_KEY"):
         key = key.strip()
-        if not re.fullmatch(r"[\x21-\x7e]{20,1000}", key) or name == "ANTHROPIC_API_KEY" and not key.startswith("sk-ant-"):
+        if not re.fullmatch(r"[\x21-\x7e]{20,1000}", key) or (name == "ANTHROPIC_API_KEY") != key.startswith("sk-ant-"):
             return back("/autopilot", "That doesn't look like the right key. Copy it again.")
+        if name == "GEMINI_API_KEY" and (bad := google.test_key(key)):
+            return back("/autopilot", bad)
         with db.tx() as c:
             db.set_secret(c, name, key)
-            db.log(c, "You", "Saved the Claude key" if name.startswith("ANTH") else "Saved the Upload-Post key")
-            if name == "ANTHROPIC_API_KEY":  # campaigns read without AI are read again
+            db.log(c, "You", "Saved the " + {"GEMINI_API_KEY": "Google", "ANTHROPIC_API_KEY": "Claude"}.get(name, "Upload-Post") + " key")
+            if name == "ANTHROPIC_API_KEY":
+                db.drop_secret(c, "GEMINI_API_KEY")  # the last one you saved is the one it uses
+            if name != "UPLOAD_POST_KEY":  # what was done without AI is done again
+                try_ai(c)
                 for b in c.execute("SELECT b.id FROM briefs b JOIN campaigns c ON c.id=b.campaign_id WHERE b.id=(SELECT max(id) FROM briefs WHERE campaign_id=c.id) "
                                    "AND c.state IN ('waiting','needs_answer','joined') AND b.read_by='code only' ORDER BY (c.state='joined') DESC, c.score DESC NULLS LAST").fetchall():
                     jobs.enqueue(c, "read_brief", {"brief_id": b["id"]}, dedupe=f"read:{b['id']}")
@@ -315,6 +333,10 @@ def autopilot_do(action: str, name: str = Form(""), key: str = Form(""), joins_p
         with db.tx() as c:
             for k, v in dict(joins_per_day=joins_per_day, max_joined=max_joined, join_score=join_score, max_waiting=max_waiting).items():
                 db.set_setting(c, k, v)
+    elif action == "try":
+        with db.tx() as c:
+            try_ai(c)
+        msg = "Testing now. The result shows here in a few minutes."
     elif action == "disconnect":
         rewards.forget()
     elif action != "check":
@@ -525,7 +547,7 @@ def health(request: Request):
                                    "count(*) FILTER(WHERE state='done' AND finished_at>now()-interval '1 day') done FROM jobs").fetchone(),
                    link=c.execute("SELECT (value#>>'{}')::timestamptz at, (value#>>'{}')::timestamptz > now()-interval '40 minutes' ok, "
                                   "(SELECT value#>>'{}' FROM settings WHERE key='link_state') state FROM settings WHERE key='link_seen'").fetchone(),
-                   spent=spent_today(c), ai=config.ai_available(),
+                   spent=spent_today(c), ai=config.ai_key(c)[0], free=free_use(c),
                    worker=c.execute("SELECT (value#>>'{}')::timestamptz > now()-interval '3 minutes' ok FROM settings WHERE key='main_seen'").fetchone(),
                    media=c.execute("SELECT (value#>>'{}')::timestamptz > now()-interval '3 minutes' OR EXISTS(SELECT 1 FROM jobs WHERE lane='media' AND state='running' AND locked_at>now()-interval '3 minutes') ok FROM settings WHERE key='media_seen'").fetchone(),
                    history=c.execute("SELECT h.*,c.title FROM history h LEFT JOIN campaigns c ON c.id=h.campaign_id ORDER BY h.id DESC LIMIT 40").fetchall())

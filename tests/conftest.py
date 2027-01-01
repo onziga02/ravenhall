@@ -5,6 +5,7 @@ os.environ.setdefault("DATABASE_URL", "postgresql://postgres@localhost:5544/rh_t
 os.environ["DASHBOARD_PASSWORD"] = "correct-horse-battery"
 os.environ["SECRET_KEY"] = "t" * 40
 os.environ.pop("ANTHROPIC_API_KEY", None)
+os.environ.pop("GEMINI_API_KEY", None)
 
 import pytest
 from ravenhall.core import db

@@ -92,7 +92,7 @@ def build(brief, ai=None, submit_minutes=None, has_private=False):
         if key in facts:
             rules.append(rule(key, label, show(facts[key]), quote=q(key)))
 
-    if not ai:  # with AI, each of these becomes its own rule below
+    if not ai:  # with AI, these are compared with its own rules below
         for key, label in (("dos", "You must"), ("donts", "Never")):
             for i, text in enumerate(facts.get(key, [])):
                 rules.append(rule(f"{key}{i}", label, text, by="person", quote=text))
@@ -125,11 +125,16 @@ def build(brief, ai=None, submit_minutes=None, has_private=False):
                 question = f"I could not find the words behind this rule. Is it right? {a.value}"
             rules.append(rule(f"ai{i}", a.label, a.value, by=a.checked_by, quote=a.quote if real else None,
                               question=question, blocking=True))
+        said = [_norm(a.quote) for a in ai.rules if quoted(a.quote, brief)]
+        for key, label in (("dos", "You must"), ("donts", "Never")):  # a listed rule the AI passed over is still checked
+            for i, text in enumerate(facts.get(key, [])):
+                if not any(s and (s in _norm(text) or _norm(text) in s) for s in said):
+                    rules.append(rule(f"{key}{i}", label, text, by="ai", quote=text))
         facts["red_flags"] = facts.get("red_flags", []) + [dict(kind=x.kind, why=x.why, quote=x.quote) for x in ai.red_flags if quoted(x.quote, brief)]
         if any(x.kind == "gambling" and quoted(x.quote, brief) for x in ai.red_flags):
             facts["gambling"] = True
     else:
-        rules.append(rule("meaning", "Everything else", "Check each clip against the full brief, because no Claude API key is set to read it",
+        rules.append(rule("meaning", "Everything else", "Check each clip against the full brief, because no AI key is set to read it",
                           by="person", question="Any other rules to check on every clip? You can leave this, or write 'none' if the list above is complete."))
     return facts, rules
 

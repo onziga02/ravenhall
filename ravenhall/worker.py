@@ -9,11 +9,11 @@ from .core import config, db, jobs
 from .money import books
 from .media import downloads, moments, transcribe, vault
 from .sources import link, scout
-from .studio import clips
+from .studio import clips, trial
 
 HANDLERS = {"scan_source": scout.scan_source, "fetch_campaign": scout.fetch_campaign, "read_brief": pipeline.read_brief,
             "check_footage": vault.check, "transcribe": transcribe.transcribe, "find_moments": moments.find,
-            "make_preview": vault.make_preview, "make_clip": clips.make_clip, "check_clip": clips.check_clip, "read_joined": link.read_joined, "get_footage": downloads.get_footage, "youtube_views": books.youtube_views, "rewards_sync": rewards.sync, "check_accounts": poster.accounts,
+            "make_preview": vault.make_preview, "make_clip": clips.make_clip, "check_clip": clips.check_clip, "try_ai": trial.run, "read_joined": link.read_joined, "get_footage": downloads.get_footage, "youtube_views": books.youtube_views, "rewards_sync": rewards.sync, "check_accounts": poster.accounts,
             "send_post": pilot.send_post, "watch_post": pilot.watch_post, "submit_post": pilot.submit_post, "on_failed": vault.on_failed}
 
 
