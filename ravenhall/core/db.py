@@ -1,0 +1,109 @@
+"""Database connection, tables, history and the settings a person can change."""
+from contextlib import contextmanager
+
+from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
+from psycopg_pool import ConnectionPool
+
+from . import config
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS sources(
+  key text PRIMARY KEY, name text NOT NULL, list_url text NOT NULL,
+  enabled boolean NOT NULL, note text NOT NULL DEFAULT '',
+  health text NOT NULL DEFAULT 'not checked', last_error text, last_scan timestamptz);
+CREATE TABLE IF NOT EXISTS campaigns(
+  id bigserial PRIMARY KEY, source_key text NOT NULL, external_id text NOT NULL,
+  url text, title text NOT NULL, state text NOT NULL DEFAULT 'found',
+  extra text NOT NULL DEFAULT '', facts jsonb NOT NULL DEFAULT '{}', score int, verdict text, reasons jsonb NOT NULL DEFAULT '[]',
+  created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE(source_key, external_id));
+CREATE TABLE IF NOT EXISTS briefs(
+  id bigserial PRIMARY KEY, campaign_id bigint NOT NULL REFERENCES campaigns ON DELETE CASCADE,
+  version int NOT NULL, body text NOT NULL, extra text NOT NULL DEFAULT '', fingerprint text NOT NULL,
+  read_by text, created_at timestamptz NOT NULL DEFAULT now(), UNIQUE(campaign_id, version));
+CREATE TABLE IF NOT EXISTS rules(
+  id bigserial PRIMARY KEY, brief_id bigint NOT NULL REFERENCES briefs ON DELETE CASCADE,
+  key text NOT NULL, label text NOT NULL, value text NOT NULL, checked_by text NOT NULL,
+  quote text, status text NOT NULL, question text, answer text, blocking boolean NOT NULL DEFAULT false,
+  before text NOT NULL DEFAULT 'clip');
+CREATE TABLE IF NOT EXISTS jobs(
+  id bigserial PRIMARY KEY, kind text NOT NULL, payload jsonb NOT NULL DEFAULT '{}', dedupe text,
+  state text NOT NULL DEFAULT 'queued', attempts int NOT NULL DEFAULT 0, max_attempts int NOT NULL DEFAULT 4,
+  run_at timestamptz NOT NULL DEFAULT now(), locked_at timestamptz, error text,
+  created_at timestamptz NOT NULL DEFAULT now(), finished_at timestamptz);
+CREATE UNIQUE INDEX IF NOT EXISTS jobs_dedupe ON jobs(dedupe) WHERE state IN ('queued','running') AND dedupe IS NOT NULL;
+CREATE INDEX IF NOT EXISTS jobs_ready ON jobs(run_at) WHERE state='queued';
+CREATE TABLE IF NOT EXISTS history(
+  id bigserial PRIMARY KEY, at timestamptz NOT NULL DEFAULT now(), actor text NOT NULL,
+  campaign_id bigint REFERENCES campaigns ON DELETE CASCADE, action text NOT NULL);
+CREATE TABLE IF NOT EXISTS ai_usage(
+  id bigserial PRIMARY KEY, at timestamptz NOT NULL DEFAULT now(), purpose text NOT NULL, cost_usd numeric NOT NULL);
+CREATE TABLE IF NOT EXISTS settings(key text PRIMARY KEY, value jsonb NOT NULL);
+"""
+
+DEFAULTS = {
+    "paused": False,
+    "platforms": ["TikTok", "Instagram", "YouTube", "Facebook"],
+    "expected_views": 5000,
+    "allow_gambling": False,
+    "ai_daily_limit_usd": 2.0,
+    "scan_minutes": 60,
+    "max_campaigns_per_scan": 25,
+}
+
+SOURCES = [
+    ("contentrewards", "Content Rewards", "https://contentrewards.com/c/discover/clipping", True,
+     "Public campaign pages only."),
+    ("vyro", "Vyro", "https://vyro.com/campaigns", False,
+     "Off until its terms on automated reading have been checked. Paste its briefs instead."),
+]
+
+_pool: ConnectionPool | None = None
+
+
+def pool() -> ConnectionPool:
+    global _pool
+    if _pool is None:
+        _pool = ConnectionPool(config.DATABASE_URL, min_size=1, max_size=8, kwargs={"row_factory": dict_row}, open=True)
+    return _pool
+
+
+def close():
+    global _pool
+    if _pool is not None:
+        _pool.close()
+        _pool = None
+
+
+@contextmanager
+def tx():
+    """One transaction. Everything inside is saved together or not at all."""
+    with pool().connection() as conn:
+        yield conn
+
+
+def init():
+    with tx() as c:
+        c.execute("SELECT pg_advisory_xact_lock(7201)")  # web and worker may start together
+        c.execute(SCHEMA)
+        for k, v in DEFAULTS.items():
+            c.execute("INSERT INTO settings VALUES(%s,%s) ON CONFLICT DO NOTHING", (k, Jsonb(v)))
+        for s in SOURCES:
+            c.execute("INSERT INTO sources(key,name,list_url,enabled,note) VALUES(%s,%s,%s,%s,%s) "
+                      "ON CONFLICT DO NOTHING", s)
+
+
+def settings(c) -> dict:
+    return {**DEFAULTS, **{r["key"]: r["value"] for r in c.execute("SELECT * FROM settings")}}
+
+
+def set_setting(c, key, value):
+    if key not in DEFAULTS:
+        raise KeyError(key)
+    c.execute("INSERT INTO settings VALUES(%s,%s) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+              (key, Jsonb(value)))
+
+
+def log(c, actor, action, campaign_id=None):
+    c.execute("INSERT INTO history(actor,campaign_id,action) VALUES(%s,%s,%s)", (actor, campaign_id, action))

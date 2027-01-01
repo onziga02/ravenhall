@@ -1,0 +1,7 @@
+{% extends "base.html" %}{% block body %}<h1>Today</h1>
+<p class="dim">{{counts.get('joined',0)}} joined · {{counts.get('waiting',0)}} waiting for you · {{counts.get('needs_answer',0)}} need an answer · {{counts.get('skipped',0)}} skipped</p>
+<h2>Ready to join</h2>{% for c in join %}<div class="card row"><div><a href="/campaigns/{{c.id}}"><b>{{c.title}}</b></a><br><span class="dim">{{(c.reasons[0].text if c.reasons else '')}}</span></div>
+<div class="row"><span class="score {{'go' if c.verdict=='take' else 'warn'}}">{{c.score}}</span><a class="btn" href="/campaigns/{{c.id}}">Review</a></div></div>{% else %}<p class="dim">Nothing is ready to join yet.</p>{% endfor %}
+<h2>Questions for you</h2>{% for r in ask %}<div class="card"><a href="/campaigns/{{r.cid}}"><b>{{r.title}}</b></a> <span class="dim">{{r.label}}</span>
+<form method="post" action="/rules/{{r.id}}"><label for="a{{r.id}}">{{r.question}}</label>{% if r.quote %}<blockquote>{{r.quote}}</blockquote>{% endif %}<div class="row" style="flex-wrap:nowrap"><input id="a{{r.id}}" name="answer" required><button>Save</button></div></form></div>
+{% else %}<p class="dim">No open questions.</p>{% endfor %}{% endblock %}

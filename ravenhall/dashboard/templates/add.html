@@ -1,0 +1,3 @@
+{% extends "base.html" %}{% block body %}<h1>Add a brief</h1><p class="dim">Copy everything the campaign page shows you, including rules you only see after joining.</p>
+<form method="post" action="/add"><label for="t">Campaign name</label><input id="t" name="title" maxlength="200" required><label for="s">Site</label><select id="s" name="source"><option value="pasted">Another site</option>{% for s in sources %}<option value="{{s.key}}">{{s.name}}</option>{% endfor %}</select>
+<label for="u">Link (optional)</label><input id="u" name="url" type="url"><label for="b">Full brief</label><textarea id="b" name="body" rows="14" required></textarea><p><button class="main">Read this brief</button></p></form>{% endblock %}
