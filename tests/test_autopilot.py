@@ -1,4 +1,4 @@
-"""The autopilot, against stand-ins for Content Rewards and Upload-Post. Nothing real is ever contacted."""
+"""The autopilot, against stand-ins for Content Rewards and Zernio. Nothing real is ever contacted."""
 import json
 import time
 from urllib.parse import parse_qs, urlsplit
@@ -52,21 +52,33 @@ class Site:
 
 
 class Poster:
-    def __init__(self, up=200, status=None):
-        self.up, self.state, self.got = up, status or {}, []
+    """Zernio, as its published description has it."""
+    def __init__(self, up=201, leg=None):
+        self.up, self.leg, self.got, self.files = up, leg, [], 0
 
     def __call__(self, req):
-        if req.url.path.endswith("/upload"):
-            self.got.append(req.content)
-            return httpx.Response(self.up, json={"success": self.up == 200, "message": "Bad video"})
-        return httpx.Response(200, json=self.state)
+        path = req.url.path
+        if req.url.host != "api.zernio.com":
+            assert "authorization" not in req.headers and req.content  # the key must not go to the storage
+            self.files += 1
+            return httpx.Response(200)
+        assert req.headers["authorization"] == "Bearer k"
+        if path.endswith("/media/uploads"):
+            return httpx.Response(201, json=dict(id="u1", uploadUrl="https://store.example/x?sig=1", url="https://media.zernio.com/temp/x.mp4", expiresIn=3600))
+        if path.endswith("/media/uploads/u1/complete"):
+            return httpx.Response(200, json=dict(id="u1", url="https://media.zernio.com/x.mp4", status="completed"))
+        if req.method == "POST":
+            self.got.append((json.loads(req.content), req.headers))
+            return httpx.Response(self.up, json=dict(id="p1") if self.up < 300 else dict(error=dict(code="bad", message="Bad video")))
+        assert req.url.params["externalId"]
+        return httpx.Response(200, json=dict(data=[dict(id="p1", platforms=[dict(platform="tiktok", **self.leg)])] if self.leg else []))
 
     def http(self):
         return httpx.Client(base_url=poster.API, transport=httpx.MockTransport(self))
 
 
 def live(url=TT):
-    return dict(status="completed", results=[dict(platform="tiktok", success=True, post_url=url)])
+    return dict(status="published", platformPostUrl=url)
 
 
 @pytest.fixture
@@ -93,9 +105,9 @@ def joined(site, tmp_path, monkeypatch):
 
 def connect(c):
     db.set_secret(c, "ANTHROPIC_API_KEY", "sk-ant-x")
-    db.set_secret(c, "UPLOAD_POST_KEY", "k")
+    db.set_secret(c, "ZERNIO_API_KEY", "k")
     db.set_setting(c, "autopilot_on", True)
-    db.note(c, "poster", dict(user="me", linked=["TikTok"]))
+    db.note(c, "poster", dict(user={"TikTok": "a1"}, linked=["TikTok"]))
     db.set_secret(c, "rewards", json.dumps(dict(client_id="app1", access="a", refresh="r0", scope=rewards.SCOPE, expires=time.time() + 500)))
 
 
@@ -133,10 +145,15 @@ def test_posts_then_submits(joined, site):
     assert [r["kind"] for r in rows("SELECT kind FROM jobs")] == ["send_post"]
     p = Poster()
     pilot.send_post(joined, p.http())
-    assert post(joined)["state"] == "sending" and b"brand_content_toggle" in p.got[0] and b"paid_partnership" in p.got[0] and b"#ad" in p.got[0]
+    assert post(joined)["state"] == "sending" and p.files == 1
+    body, head = p.got[0]
+    way = body["platforms"][0]
+    assert way["accountId"] == "a1" and way["platformOptions"]["commercialContentType"] == "brand_content" and way["platformOptions"]["privacyLevel"] == "PUBLIC_TO_EVERYONE"
+    assert "#ad" in body["content"] and body["publishNow"] and body["mediaItems"][0]["url"] == "https://media.zernio.com/x.mp4"
+    assert head["idempotency-key"] == body["externalId"] == post(joined)["request_id"]
     pilot.send_post(joined, p.http())
     assert len(p.got) == 1  # never twice
-    p.state = live()
+    p.leg = live()
     pilot.watch_post(joined, p.http())
     assert post(joined)["url"] == TT
     pilot.submit_post(joined, site.http())
@@ -161,15 +178,19 @@ def test_refused_upload_comes_back_to_you(joined):
 
 
 def test_lost_answer_is_never_sent_again(joined):
+    ok = Poster()
+
     def lost(req):
-        raise httpx.ReadTimeout("x")
+        if req.url.path.endswith("/posts"):
+            raise httpx.ReadTimeout("x")
+        return ok(req)
     pilot.send_post(joined, httpx.Client(base_url=poster.API, transport=httpx.MockTransport(lost)))
     assert post(joined)["state"] == "sending"
     with pytest.raises(jobs.Later):
-        pilot.watch_post(joined, Poster(status=dict(status="in_progress", results=[dict(platform="tiktok", success=True, message="Queued")])).http())
+        pilot.watch_post(joined, Poster(leg=dict(status="processing")).http())
     with db.tx() as c:
         c.execute("UPDATE posts SET sent_at=now()-interval '2 hours'")
-    pilot.watch_post(joined, Poster(status={}).http())
+    pilot.watch_post(joined, Poster().http())
     p = post(joined)
     assert p["state"] == "sending" and "can't tell" in p["auto_error"]
     assert desk.posted(joined, TT) is None  # you found it
@@ -194,7 +215,7 @@ def test_submission_retries_with_care(joined, site):
 @pytest.mark.parametrize("change,why", [
     ("UPDATE campaigns SET cr_id=NULL", "doesn't list"), ("UPDATE campaigns SET source_key='vyro'", "Only Content Rewards"),
     ("UPDATE settings SET value='0' WHERE key='max_waiting'", "waiting for a decision"), ("UPDATE settings SET value='false' WHERE key='autopilot_on'", "connected"),
-    ("DELETE FROM secrets WHERE key='rewards'", "connected"), ("UPDATE settings SET value='{\"user\":\"me\",\"linked\":[\"YouTube\"]}' WHERE key='poster'", "isn't linked")])
+    ("DELETE FROM secrets WHERE key='rewards'", "connected"), ("UPDATE settings SET value='{\"user\":{},\"linked\":[\"YouTube\"]}' WHERE key='poster'", "isn't linked")])
 def test_never_posts_what_it_cannot_submit(joined, change, why):
     with db.tx() as c:
         c.execute(change)
@@ -264,7 +285,7 @@ def test_joins_a_good_campaign_once(candidate):
 @pytest.mark.parametrize("change", [
     "UPDATE briefs SET read_by='code only'", "UPDATE campaigns SET score=50", "UPDATE campaigns SET state='needs_answer'", "UPDATE campaigns SET no_post=true",
     """UPDATE campaigns SET facts=facts||'{"red_flags":[{"kind":"regulated"}]}'""", "UPDATE settings SET value='0' WHERE key='joins_per_day'",
-    "UPDATE settings SET value='true' WHERE key='paused'", "DELETE FROM secrets WHERE key='UPLOAD_POST_KEY'", "UPDATE campaigns SET updated_at=now()-interval '1 day'"])
+    "UPDATE settings SET value='true' WHERE key='paused'", "DELETE FROM secrets WHERE key='ZERNIO_API_KEY'", "UPDATE campaigns SET updated_at=now()-interval '1 day'"])
 def test_joins_nothing_doubtful(candidate, change):
     with db.tx() as c:
         c.execute(change)
@@ -306,13 +327,13 @@ def test_page_and_keys(me, web_client, monkeypatch):
     assert "q" * 30 not in page and me.get("/health").status_code == 200
     assert "right+key" in me.post("/autopilot/key", data={"name": "ANTHROPIC_API_KEY", "key": "hello"}, headers=H).headers["location"].replace("%20", "+")
     monkeypatch.setattr(google, "http", lambda: httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(200 if r.headers["x-goog-api-key"][0] == "A" else 403, json={}))))
-    assert "rejected" in me.post("/autopilot/key", data={"name": "GEMINI_API_KEY", "key": "B" * 39}, headers=H).headers["location"]
+    assert "refused" in me.post("/autopilot/key", data={"name": "GEMINI_API_KEY", "key": "B" * 39}, headers=H).headers["location"]
     me.post("/autopilot/key", data={"name": "GEMINI_API_KEY", "key": "A" * 39}, headers=H)
     page = me.get("/autopilot").text
     assert "A" * 39 not in page and "0 of 20 clip checks" in page and "approves nothing" in page and "Google's free AI" in me.get("/health").text
-    monkeypatch.setattr(poster, "client", lambda: httpx.Client(base_url=poster.API, transport=httpx.MockTransport(
-        lambda r: httpx.Response(200, json={"profiles": [{"username": "me", "social_accounts": {"tiktok": {"handle": "x"}, "instagram": ""}}]}))))
-    me.post("/autopilot/key", data={"name": "UPLOAD_POST_KEY", "key": "u" * 40}, headers=H)
+    monkeypatch.setattr(poster, "web", lambda: httpx.Client(base_url=poster.API, transport=httpx.MockTransport(
+        lambda r: httpx.Response(200, json={"data": [dict(id="a1", platform="tiktok", status="connected", isActive=True, isEnabled=True, needsReconnection=False), dict(id="a2", platform="instagram", status="disconnected", isActive=False)]}))))
+    me.post("/autopilot/key", data={"name": "ZERNIO_API_KEY", "key": "u" * 40}, headers=H)
     assert "Linked: TikTok" in me.get("/autopilot").text
     with db.tx() as c:
         connect(c)
@@ -348,3 +369,24 @@ def test_starting_while_another_part_works():
         t.start()
         t.join(5)
         assert not t.is_alive()
+
+
+def test_every_platform_gets_its_paid_label():
+    assert poster.options("Instagram", "Hi")["isPaidPartnership"] and poster.options("YouTube", "Hi #ad\nx") == dict(title="Hi", visibility="public", madeForKids=False, isPaidPartnership=True)
+
+
+def test_a_failed_video_upload_posts_nothing(joined):
+    p = Poster()
+    http = httpx.Client(base_url=poster.API, transport=httpx.MockTransport(lambda r: httpx.Response(403) if r.url.host == "store.example" else p(r)))
+    pilot.send_post(joined, http)
+    assert not p.got and post(joined)["state"] == "queued" and post(joined)["auto_error"]
+
+
+@pytest.mark.parametrize("key,joins", [("ai3", False), ("hidden_rules", True)])
+def test_joins_only_when_the_rules_are_clear(joined, key, joins):
+    with db.tx() as c:
+        c.execute("UPDATE campaigns SET state='waiting', verdict='take', score=80, updated_at=now()")
+        c.execute("UPDATE briefs SET read_by='code and AI'")
+        c.execute("DELETE FROM rules")
+        c.execute("INSERT INTO rules(brief_id,key,label,value,checked_by,status,question,blocking,before) SELECT max(id),%s,'x','x','ai','unclear','What?',true,'clip' FROM briefs", (key,))
+    assert bool(pilot.to_join()) is joins

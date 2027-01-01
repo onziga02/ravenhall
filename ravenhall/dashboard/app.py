@@ -279,12 +279,12 @@ def moment_video(mid: int):
 
 
 def free_use(c):
-    return {k: (google.used_today(c, m), google.LIMITS[m][1]) for k, m in (("light", config.GOOGLE_LIGHT), ("strong", config.GOOGLE_STRONG))}
+    return {k: (google.used_today(c, m), google.LIMITS[m][1]) for k, m in (("light", config.GOOGLE_LIGHT), ("strong", google.strong(c)))}
 
 
 def try_ai(c):
     """Tests the checker, then checks the clips that are waiting for you."""
-    c.execute("DELETE FROM settings WHERE key='ai_trial'")
+    c.execute("DELETE FROM settings WHERE key='ai_trials'")
     jobs.enqueue(c, "try_ai", dedupe="try_ai", lane="media")
     for k in c.execute("SELECT id FROM clips WHERE state='yours' ORDER BY id DESC LIMIT 5").fetchall():
         jobs.enqueue(c, "check_clip", {"clip_id": k["id"]}, dedupe=f"check-clip:{k['id']}", lane="media")
@@ -295,7 +295,7 @@ def autopilot(request: Request):
     with db.tx() as c:
         keep = pilot.linked(c)
         ctx = dict(cfg=db.settings(c), brake=pilot.brake(c), ready=pilot.ready(c), connected=pilot.connected(c), ai=config.ai_key(c)[0], free=free_use(c), trial=trial.result(c), rewards=rewards.connected(c),
-                   key=bool(db.secret(c, "UPLOAD_POST_KEY")), linked=keep["linked"],
+                   key=bool(db.secret(c, "ZERNIO_API_KEY")), linked=keep["linked"],
                    addon=pilot.addon_ok(c),
                    stuck=c.execute(desk.ALL + "WHERE p.auto_error IS NOT NULL AND p.state IN ('queued','sending','posted') ORDER BY p.id").fetchall(),
                    did=c.execute("SELECT h.*, c.title FROM history h LEFT JOIN campaigns c ON c.id=h.campaign_id WHERE actor IN ('Autopilot','Content Rewards') ORDER BY h.id DESC LIMIT 30").fetchall())
@@ -311,7 +311,7 @@ def autopilot_do(action: str, name: str = Form(""), key: str = Form(""), joins_p
                 return back("/autopilot", "Finish steps 1 to 3 first.")
         pilot.switch(action == "on")
         msg = f"Autopilot is {action}."
-    elif action == "key" and name in ("GEMINI_API_KEY", "ANTHROPIC_API_KEY", "UPLOAD_POST_KEY"):
+    elif action == "key" and name in ("GEMINI_API_KEY", "ANTHROPIC_API_KEY", "ZERNIO_API_KEY"):
         key = key.strip()
         if not re.fullmatch(r"[\x21-\x7e]{20,1000}", key) or (name == "ANTHROPIC_API_KEY") != key.startswith("sk-ant-"):
             return back("/autopilot", "That doesn't look like the right key. Copy it again.")
@@ -319,10 +319,10 @@ def autopilot_do(action: str, name: str = Form(""), key: str = Form(""), joins_p
             return back("/autopilot", bad)
         with db.tx() as c:
             db.set_secret(c, name, key)
-            db.log(c, "You", "Saved the " + {"GEMINI_API_KEY": "Google", "ANTHROPIC_API_KEY": "Claude"}.get(name, "Upload-Post") + " key")
+            db.log(c, "You", "Saved the " + {"GEMINI_API_KEY": "Google", "ANTHROPIC_API_KEY": "Claude"}.get(name, "Zernio") + " key")
             if name == "ANTHROPIC_API_KEY":
                 db.drop_secret(c, "GEMINI_API_KEY")  # the last one you saved is the one it uses
-            if name != "UPLOAD_POST_KEY":  # what was done without AI is done again
+            if name != "ZERNIO_API_KEY":  # what was done without AI is done again
                 try_ai(c)
                 for b in c.execute("SELECT b.id FROM briefs b JOIN campaigns c ON c.id=b.campaign_id WHERE b.id=(SELECT max(id) FROM briefs WHERE campaign_id=c.id) "
                                    "AND c.state IN ('waiting','needs_answer','joined') AND b.read_by='code only' ORDER BY (c.state='joined') DESC, c.score DESC NULLS LAST").fetchall():
@@ -341,11 +341,11 @@ def autopilot_do(action: str, name: str = Form(""), key: str = Form(""), joins_p
         rewards.forget()
     elif action != "check":
         raise HTTPException(404)
-    if action == "check" or name == "UPLOAD_POST_KEY":
+    if action == "check" or name == "ZERNIO_API_KEY":
         try:
             msg = poster.accounts() or "Your accounts are linked."
         except Exception:
-            msg = "Upload-Post didn't answer. Try again in a few minutes."
+            msg = "Zernio didn't answer. Try again in a few minutes."
     return back("/autopilot", msg)
 
 

@@ -45,7 +45,7 @@ def autopilot():
     with db.tx() as c:
         if db.settings(c)["paused"]:
             return
-        if db.secret(c, "UPLOAD_POST_KEY") and not c.execute("SELECT 1 FROM jobs WHERE kind='check_accounts' AND created_at>now()-interval '6 hours'").fetchone():
+        if db.secret(c, "ZERNIO_API_KEY") and not c.execute("SELECT 1 FROM jobs WHERE kind='check_accounts' AND created_at>now()-interval '6 hours'").fetchone():
             jobs.enqueue(c, "check_accounts", dedupe="check_accounts")
     pilot.tick()
 

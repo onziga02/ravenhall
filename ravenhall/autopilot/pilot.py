@@ -24,7 +24,7 @@ def brake(c):
 
 def linked(c):
     r = c.execute("SELECT value v FROM settings WHERE key='poster'").fetchone()
-    return r["v"] if r and db.secret(c, "UPLOAD_POST_KEY") else dict(user=None, linked=[])
+    return r["v"] if r and db.secret(c, "ZERNIO_API_KEY") else dict(user={}, linked=[])
 
 
 def connected(c):
@@ -90,6 +90,9 @@ def to_join():
                            "AND (SELECT read_by FROM briefs WHERE campaign_id=c.id ORDER BY version DESC LIMIT 1)='code and AI' ORDER BY c.score DESC, c.id", (cfg["join_score"],)).fetchall():
             f = r["facts"]
             if f.get("red_flags") or f.get("gambling") or not set(f.get("platforms", [])) & set(linked(c)["linked"]) & set(cfg["platforms"]):
+                continue
+            # a rule nobody understands is left to you. Questions about footage or hidden rules are answered by joining.
+            if c.execute("SELECT 1 FROM rules WHERE brief_id=(SELECT max(id) FROM briefs WHERE campaign_id=%s) AND blocking AND status='unclear' AND key NOT IN ('footage','hidden_rules')", (r["id"],)).fetchone():
                 continue
             c.execute("UPDATE campaigns SET join_at=now(), join_tries=join_tries+1 WHERE id=%s", (r["id"],))
             db.log(c, "Autopilot", f"Joining this campaign (score {r['score']})", r["id"])

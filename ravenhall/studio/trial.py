@@ -1,7 +1,7 @@
 """Before Google's AI may approve a clip by itself, it has to catch planted mistakes on your own clips."""
 from ..core import config, db
 from ..media import ff
-from ..rules import ai
+from ..rules import ai, google
 from . import check
 
 PLANTED = ("Broken on purpose", "Kept on purpose")
@@ -20,8 +20,8 @@ RULES = [  # the first five are broken by every clip, the last three are kept
 
 def result(c):
     """The last test of the model in use, or None."""
-    r = c.execute("SELECT value v FROM settings WHERE key='ai_trial'").fetchone()
-    return r["v"] if r and r["v"]["model"] == config.GOOGLE_STRONG else None
+    r = c.execute("SELECT value v FROM settings WHERE key='ai_trials'").fetchone()
+    return (r["v"] if r else {}).get(google.strong(c))
 
 
 def passed(c):
@@ -38,6 +38,7 @@ def run(client=None):
     with db.tx() as c:
         if config.ai_key(c)[0] != "google":
             return
+        model = google.strong(c)  # if this changes on the way, the test starts again
         made = c.execute("SELECT id, said, caption FROM clips WHERE state NOT IN ('making','failed') ORDER BY id DESC LIMIT 12").fetchall()
     made = [k for k in made if path_of(k["id"]).is_file()][:3]
     if not made:
@@ -51,5 +52,6 @@ def run(client=None):
     bad, ok = sum(not kept for kept, _ in RULES) * len(made), not missed and wrong <= len(made)
     text = f"It caught {bad - len(missed)} of {bad} planted mistakes on {len(made)} clip{'s' if len(made) > 1 else ''}, and wrongly failed {wrong} of {3 * len(made)} rules that were kept."
     with db.tx() as c:
-        db.note(c, "ai_trial", dict(model=config.GOOGLE_STRONG, ok=ok, text=text))
-        db.log(c, "Checker", ("Google's AI passed its test. " if ok else "Google's AI failed its test, so you approve clips yourself. ") + text)
+        old = c.execute("SELECT value v FROM settings WHERE key='ai_trials' FOR UPDATE").fetchone()
+        db.note(c, "ai_trials", {**(old["v"] if old else {}), model: dict(ok=ok, text=text)})
+        db.log(c, "Checker", (f"Google's {model} passed its test. " if ok else f"Google's {model} failed its test, so you approve clips yourself. ") + text)

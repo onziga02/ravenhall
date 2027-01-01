@@ -71,9 +71,10 @@ DAY = {"details": [{"violations": [{"quotaId": "GenerateRequestsPerDayPerProject
 
 
 @pytest.mark.parametrize("status,error,kind,least", [
-    (429, DAY, jobs.Later, 5), (429, {}, jobs.Later, 10), (503, {}, jobs.Later, 10), (403, {}, jobs.GiveUp, 0), (404, {}, jobs.GiveUp, 0),
+    (429, DAY, jobs.Later, 5), (429, {}, jobs.Later, 10), (503, {}, jobs.Later, 10), (403, {}, RuntimeError, 0), (401, {}, jobs.GiveUp, 0), (404, {}, jobs.GiveUp, 0),
     (400, {"details": [{"reason": "API_KEY_INVALID"}]}, jobs.GiveUp, 0)])
-def test_troubles(status, error, kind, least):
+def test_troubles(status, error, kind, least, monkeypatch):
+    monkeypatch.setattr(google.time, "sleep", lambda s: None)
     with pytest.raises(kind) as e:
         ai.read("x", site([], status=status, error=error))
     assert getattr(e.value, "minutes", 0) >= least
@@ -116,3 +117,18 @@ def test_a_rule_the_ai_passed_over_is_kept():
     _, rules = reader.build(brief, ai.AIReading(**{**READING, "rules": [saw]}))
     got = {r["value"]: r["checked_by"] if "checked_by" in r else None for r in rules if r["key"][:2] in ("do", "ai")}
     assert list(got) == ["No other brands", "Show the product in every clip"]
+
+
+def test_backup_takes_over_and_needs_its_own_test(monkeypatch):
+    monkeypatch.setattr(google.time, "sleep", lambda s: None)
+    sent = []
+    with db.tx() as c:
+        db.note(c, "ai_trials", {config.GOOGLE_STRONG: dict(ok=True, text="t")})
+        assert trial.passed(c)
+    with pytest.raises(jobs.Later):
+        ai.ask("check clip", "s", "x", check.Verdicts, site(sent, status=503))
+    assert len(sent) == 2
+    with db.tx() as c:
+        assert google.strong(c) == config.GOOGLE_BACKUP and not trial.passed(c)
+    ai.ask("check clip", "s", "x", check.Verdicts, site(sent, dict(verdicts=[])))
+    assert config.GOOGLE_BACKUP in sent[-1].url.path
