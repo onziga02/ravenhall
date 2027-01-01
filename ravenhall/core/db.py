@@ -1,4 +1,5 @@
 """Database connection, tables, history and the settings a person can change."""
+import os
 from contextlib import contextmanager
 
 from psycopg.rows import dict_row
@@ -83,6 +84,19 @@ CREATE TABLE IF NOT EXISTS money(
   id bigserial PRIMARY KEY, kind text NOT NULL, amount numeric(12,2) NOT NULL CHECK (amount > 0), on_date date NOT NULL,
   campaign_id bigint REFERENCES campaigns ON DELETE RESTRICT, post_id bigint REFERENCES posts ON DELETE RESTRICT, note text NOT NULL DEFAULT '',
   created_at timestamptz NOT NULL DEFAULT now());
+ALTER TABLE money ADD COLUMN IF NOT EXISTS ref text UNIQUE;
+CREATE TABLE IF NOT EXISTS secrets(key text PRIMARY KEY, value text NOT NULL);
+ALTER TABLE campaigns ADD COLUMN IF NOT EXISTS cr_id text;
+ALTER TABLE campaigns ADD COLUMN IF NOT EXISTS cr_live boolean NOT NULL DEFAULT false;
+ALTER TABLE campaigns ADD COLUMN IF NOT EXISTS join_at timestamptz;
+ALTER TABLE campaigns ADD COLUMN IF NOT EXISTS join_tries int NOT NULL DEFAULT 0;
+ALTER TABLE campaigns ADD COLUMN IF NOT EXISTS join_note text;
+ALTER TABLE posts ADD COLUMN IF NOT EXISTS request_id text;
+ALTER TABLE posts ADD COLUMN IF NOT EXISTS sent_at timestamptz;
+ALTER TABLE posts ADD COLUMN IF NOT EXISTS auto_error text;
+ALTER TABLE posts ADD COLUMN IF NOT EXISTS submit_tries int NOT NULL DEFAULT 0;
+ALTER TABLE posts ADD COLUMN IF NOT EXISTS reviewed_at timestamptz;
+ALTER TABLE posts ADD COLUMN IF NOT EXISTS flagged boolean NOT NULL DEFAULT false;
 """
 
 DEFAULTS = {
@@ -102,6 +116,11 @@ DEFAULTS = {
     "timezone": "UTC",
     "max_video_gb": 10,
     "max_videos_per_campaign": 20,
+    "autopilot": True,  # does nothing until every connection is made
+    "joins_per_day": 2,
+    "max_joined": 5,
+    "join_score": 60,
+    "max_waiting": 10,
 }
 
 SOURCES = [
@@ -160,6 +179,18 @@ def set_setting(c, key, value):
         raise KeyError(key)
     c.execute("INSERT INTO settings VALUES(%s,%s) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
               (key, Jsonb(value)))
+
+
+def secret(c, key):
+    """A key from .env, or one saved on the Autopilot page. Never shown or logged."""
+    if v := os.environ.get(key):
+        return v
+    r = c.execute("SELECT value v FROM secrets WHERE key=%s", (key,)).fetchone()
+    return r["v"] if r else ""
+
+
+def set_secret(c, key, value):
+    c.execute("INSERT INTO secrets VALUES(%s,%s) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (key, value))
 
 
 def log(c, actor, action, campaign_id=None):

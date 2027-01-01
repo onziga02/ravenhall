@@ -1,5 +1,6 @@
 """The dashboard. Every page needs a login, and every change must come from the dashboard itself."""
 import hmac
+import re
 import time
 from datetime import date
 from zoneinfo import available_timezones
@@ -15,6 +16,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.middleware.sessions import SessionMiddleware
 
 from .. import pipeline
+from ..autopilot import pilot, poster, rewards
 from ..core import config, db, jobs
 from ..media import downloads, moments, transcribe, vault
 from ..rules.ai import spent_today
@@ -58,7 +60,7 @@ async def guard(request: Request, call_next):
         origin = request.headers.get("origin") or request.headers.get("referer") or ""
         if urlsplit(origin).netloc != request.headers.get("host"):
             return HTMLResponse("This request did not come from the dashboard.", 403)
-    if request.url.path not in ("/login", "/alive") and not request.session.get("ok"):
+    if request.url.path not in ("/login", "/alive", "/connect/callback") and not request.session.get("ok"):
         return RedirectResponse("/login", 303)
     r = await call_next(request)
     r.headers.update({"X-Frame-Options": "DENY", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "same-origin",
@@ -108,6 +110,23 @@ def link_reminders():
 @app.post("/link/page")
 def link_page(p: LinkPage):
     return {"stop": link.page(p.id, p.status, p.html)}
+
+
+@app.get("/link/join")
+def link_join():
+    return {"id": pilot.to_join()}
+
+
+class Joined(BaseModel):
+    id: str = Field(pattern=r"^[0-9a-f]{8}-[0-9a-f-]{27}$")
+    ok: bool
+    note: str = Field("", max_length=1000)
+
+
+@app.post("/link/joined")
+def link_joined(j: Joined):
+    pilot.join_result(j.id, j.ok, j.note)
+    return {"ok": True}
 
 
 @app.get("/login")
@@ -256,6 +275,71 @@ def moment_video(mid: int):
     return FileResponse(p, media_type="video/mp4")
 
 
+@app.get("/autopilot")
+def autopilot(request: Request):
+    with db.tx() as c:
+        keep = pilot.linked(c)
+        ctx = dict(cfg=db.settings(c), brake=pilot.brake(c), ready=pilot.ready(c), claude=bool(db.secret(c, "ANTHROPIC_API_KEY")), rewards=rewards.connected(c),
+                   key=bool(db.secret(c, "UPLOAD_POST_KEY")), linked=keep["linked"],
+                   addon=c.execute("SELECT (value#>>'{}')::timestamptz>now()-interval '40 minutes' ok FROM settings WHERE key='link_seen'").fetchone(),
+                   stuck=c.execute(desk.ALL + "WHERE p.auto_error IS NOT NULL AND p.state IN ('queued','sending','posted') ORDER BY p.id").fetchall(),
+                   did=c.execute("SELECT h.*, c.title FROM history h LEFT JOIN campaigns c ON c.id=h.campaign_id WHERE actor IN ('Autopilot','Content Rewards') ORDER BY h.id DESC LIMIT 30").fetchall())
+    return show(request, "autopilot.html", **ctx)
+
+
+@app.post("/autopilot/{action}")
+def autopilot_do(action: str, name: str = Form(""), key: str = Form(""), joins_per_day: int = Form(2), max_joined: int = Form(5), join_score: int = Form(60), max_waiting: int = Form(10)):
+    msg = "Saved."
+    if action in ("on", "off"):
+        pilot.switch(action == "on")
+        msg = f"Autopilot is {action}."
+    elif action == "key" and name in ("ANTHROPIC_API_KEY", "UPLOAD_POST_KEY"):
+        key = key.strip()
+        if not re.fullmatch(r"[\x21-\x7e]{20,1000}", key) or name == "ANTHROPIC_API_KEY" and not key.startswith("sk-ant-"):
+            return back("/autopilot", "That doesn't look like the right key. Copy it again.")
+        with db.tx() as c:
+            db.set_secret(c, name, key)
+            db.log(c, "You", "Saved the Claude key" if name.startswith("ANTH") else "Saved the Upload-Post key")
+            if name == "ANTHROPIC_API_KEY":  # campaigns read without AI are read again
+                for b in c.execute("SELECT b.id FROM briefs b JOIN campaigns c ON c.id=b.campaign_id WHERE b.id=(SELECT max(id) FROM briefs WHERE campaign_id=c.id) "
+                                   "AND c.state IN ('waiting','needs_answer','joined') AND b.read_by='code only' ORDER BY (c.state='joined') DESC, c.score DESC NULLS LAST").fetchall():
+                    jobs.enqueue(c, "read_brief", {"brief_id": b["id"]}, dedupe=f"read:{b['id']}")
+    elif action == "limits":
+        if not (0 <= joins_per_day <= 10 and 1 <= max_joined <= 30 and 35 <= join_score <= 100 and 1 <= max_waiting <= 50):
+            return back("/autopilot", "Use sensible numbers.")
+        with db.tx() as c:
+            for k, v in dict(joins_per_day=joins_per_day, max_joined=max_joined, join_score=join_score, max_waiting=max_waiting).items():
+                db.set_setting(c, k, v)
+    elif action == "disconnect":
+        rewards.forget()
+    elif action != "check":
+        raise HTTPException(404)
+    if action == "check" or name == "UPLOAD_POST_KEY":
+        try:
+            msg = poster.accounts() or "Your accounts are linked."
+        except Exception:
+            msg = "Upload-Post didn't answer. Try again in a few minutes."
+    return back("/autopilot", msg)
+
+
+@app.get("/connect/start")
+def connect_start():
+    try:
+        return RedirectResponse(rewards.start(), 303)
+    except Exception as e:
+        return back("/autopilot", str(e) if isinstance(e, jobs.GiveUp) else "Content Rewards didn't answer. Try again in a few minutes.")
+
+
+@app.get("/connect/callback")
+def connect_back(request: Request, code: str = "", state: str = ""):
+    """Content Rewards sends you back here. The dashboard's own sign-in isn't visible on this hop, so a one-time code is checked instead."""
+    try:
+        err = rewards.finish(code, state)
+    except Exception:
+        err = "Content Rewards didn't answer. Try again."
+    return T.TemplateResponse(request, "connected.html", {"error": err})
+
+
 @app.get("/money")
 def money(request: Request):
     with db.tx() as c:
@@ -330,6 +414,11 @@ def post_page(request: Request, pid: int):
         desk.refresh(c, p)
         lines = c.execute("SELECT * FROM money WHERE post_id=%s ORDER BY id", (pid,)).fetchall()
     return show(request, "post.html", p=p, worth=books.estimate(p["terms"], p["views"]), lines=lines, today=date.today(), place=desk.PLACES[p["platform"]])
+
+
+@app.post("/posts/{pid}/release")
+def post_release(pid: int):
+    return back(f"/posts/{pid}", desk.release(pid) or "The autopilot will try again.")
 
 
 @app.post("/posts/{pid}/review")

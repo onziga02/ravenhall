@@ -150,7 +150,7 @@ def remove(fid):
         f = get(c, fid)
         if not f:
             return None
-        if c.execute("SELECT 1 FROM posts p JOIN clips k ON k.id=p.clip_id JOIN moments m ON m.id=k.moment_id WHERE m.footage_id=%s AND p.state IN ('posted','submitted')", (fid,)).fetchone():
+        if c.execute("SELECT 1 FROM posts p JOIN clips k ON k.id=p.clip_id JOIN moments m ON m.id=k.moment_id WHERE m.footage_id=%s AND p.state IN ('sending','posted','submitted')", (fid,)).fetchone():
             return False  # its posts are part of your record
         c.execute("DELETE FROM posts WHERE clip_id IN (SELECT k.id FROM clips k JOIN moments m ON m.id=k.moment_id WHERE m.footage_id=%s)", (fid,))
         ids = [r["id"] for r in c.execute("SELECT id FROM moments WHERE footage_id=%s", (fid,))]

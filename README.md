@@ -9,7 +9,9 @@ Finds paid clipping campaigns, turns their rules into checklists, and scores whi
 - **Layer 4, the publish desk:** plans when to post each approved clip, prepares the caption and steps for each platform, and counts down to the campaign's submission deadline.
 - **Layer 5, the accountant:** tracks views, the campaign's decisions, payouts and costs, and shows your profit.
 
-It doesn't join campaigns, post or submit for you. You do those three steps.
+- **Autopilot:** joins good campaigns, approves clips, posts them to your accounts and submits the links, once you connect your accounts.
+
+You set it up once. After that it needs you only for problems, new sign-ins and withdrawing your money.
 
 ## Start it on Windows
 
@@ -22,7 +24,7 @@ To stop it, use **Stop everything** on the Health page, or quit Docker Desktop. 
 
 ## Connect your browser (once)
 
-RAVENHALL reads the campaigns you join through a small add-on in your own browser. The add-on only reads campaign pages on Content Rewards. It never sees your password, and it never joins, posts or submits anything.
+RAVENHALL reads the campaigns you join through a small add-on in your own browser. The add-on only uses campaign pages on Content Rewards. It never sees your password, and it never posts or submits anything. It joins a campaign only when the autopilot is on.
 
 1. Run `start.bat` once, so the add-on gets its key.
 2. In Chrome, open `chrome://extensions`. In Edge, open `edge://extensions`.
@@ -62,7 +64,19 @@ Approving a clip adds it to **Post**, once for each platform its campaign allows
 
 The browser add-on shows a reminder when a clip is ready, and again at about 20 and 7 minutes before the deadline. Keep your browser open for these. Clips from a paused or closed campaign are held back. Press **Testing only** on a campaign to keep its clips out of the queue for good.
 
+## Turn on the autopilot
+
+Open **Autopilot** and finish its four steps: a Claude API key, your Content Rewards sign-in (choose **Read and write**), an [Upload-Post](https://www.upload-post.com/) key with your social accounts linked there, and the browser add-on. Until all of them work, nothing is joined, posted or submitted for you.
+
+- **Joining** uses the Join button in your own browser, because Content Rewards has no official way to do it. Their terms don't mention automation either way, so this carries some risk for your account. It stops at anything it doesn't understand.
+- **Approving** happens only when every rule was checked by code or AI and passed.
+- **Posting** goes through Upload-Post with the paid partnership label switched on where the platform has one. A post is never sent twice, and never sent if its link couldn't be submitted.
+- **Submitting, views, decisions and payouts** use Content Rewards' own service for creators.
+- It stops itself if a post is flagged, or if 3 of the last 5 are rejected. **Switch off** stops it at any time.
+
 ## Keep the books
+
+With Content Rewards connected, steps 1 to 3 happen by themselves for its campaigns.
 
 Open **Money** every few days.
 

@@ -104,16 +104,21 @@ def make_clip(clip_id, client=None):
 
 def platforms(c, facts):
     mine = db.settings(c)["platforms"]
+    from ..autopilot import pilot
+    if pilot.ready(c):  # only accounts it can post to
+        mine = [p for p in mine if p in pilot.linked(c)["linked"]]
     return [p for p in mine if p in facts.get("platforms", [])]
 
 
 def check_clip(clip_id, client=None):
+    from ..autopilot import pilot
     from ..pipeline import current_rules
     with db.tx() as c:
         k = get(c, clip_id)
         if not k or k["state"] in ("making", "failed", "rejected"):
             return
         rules, on = current_rules(c, k["campaign_id"]), platforms(c, k["facts"])
+        auto = pilot.may_approve(c, k)
     path = path_of(clip_id)
     if not path.is_file():
         raise jobs.GiveUp("The finished clip is missing. Make it again.")
@@ -121,6 +126,8 @@ def check_clip(clip_id, client=None):
     results = check.file_checks(m, k["facts"])
     found, judge = check.rule_checks(rules, k["facts"], k["caption"], on)
     results += found + check.banned(k["facts"], k["said"], k["caption"], k["hook"]) + check.language(k["said"])
+    if auto:
+        judge = judge + pilot.EXTRA
     if judge and (client or config.ai_available()):
         results += check.with_ai(path, m["seconds"], judge, k["said"], {p: post.final(k["caption"], k["facts"], p) for p in on}, client)
     else:
@@ -137,6 +144,10 @@ def check_clip(clip_id, client=None):
         c.execute("UPDATE clips SET state=%s, checks=%s, seconds=%s WHERE id=%s", (state, Jsonb(results), m["seconds"], clip_id))
         if now["state"] == "approved":
             desk.replan(c)
+        elif auto and state in ("yours", "blocked"):
+            pilot.another(c, k["footage_id"])
+    if auto and state == "passed":  # every rule passed, each one checked by code or AI
+        decide(clip_id, "approve", "Autopilot")
 
 
 def recheck(c, campaign_id):
@@ -162,7 +173,7 @@ def edit(clip_id, hook, caption, layout, show_words, ad_on_screen, trim_start, t
         desk.replan(c)
 
 
-def decide(clip_id, action):
+def decide(clip_id, action, actor="You"):
     """approve, reject or again. Returns an error message or None."""
     with db.tx() as c:
         k = c.execute("SELECT k.*, m.title, f.campaign_id FROM clips k JOIN moments m ON m.id=k.moment_id JOIN footage f ON f.id=m.footage_id WHERE k.id=%s FOR UPDATE OF k", (clip_id,)).fetchone()
@@ -173,7 +184,7 @@ def decide(clip_id, action):
                 return "Answer the campaign's questions first." if k["state"] == "questions" else "This clip can't be approved yet."
             c.execute("UPDATE clips SET state='approved' WHERE id=%s", (clip_id,))
             c.execute("UPDATE moments SET state='approved' WHERE id=%s", (k["moment_id"],))
-            db.log(c, "You", f"Approved a clip: {k['title']}", k["campaign_id"])
+            db.log(c, actor, f"Approved a clip: {k['title']}", k["campaign_id"])
             desk.add(c, clip_id)
         elif desk.is_posted(c, clip_id):
             return "This clip is already posted, so it stays on record."

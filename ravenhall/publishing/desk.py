@@ -82,7 +82,7 @@ def replan(c):
     for platform in PLACES:
         rows = c.execute(ALL + "WHERE p.platform=%s AND p.state='queued' ORDER BY p.id", (platform,)).fetchall()
         live = [r["id"] for r in rows if r["live"]]
-        used = [r["posted_at"] for r in c.execute("SELECT posted_at FROM posts WHERE platform=%s AND posted_at>%s", (platform, at - timedelta(days=2)))]
+        used = [r["posted_at"] for r in c.execute("SELECT coalesce(posted_at,sent_at) posted_at FROM posts WHERE platform=%s AND state IN ('sending','posted','submitted') AND coalesce(posted_at,sent_at)>%s", (platform, at - timedelta(days=2)))]
         for pid, t in zip(live, plan(len(live), used, at, cfg, zone)):
             c.execute("UPDATE posts SET due_at=%s WHERE id=%s", (t, pid))
         c.execute("UPDATE posts SET due_at=NULL WHERE id=ANY(%s)", ([r["id"] for r in rows if not r["live"]],))
@@ -104,7 +104,7 @@ def drop(c, clip_id):
 
 
 def is_posted(c, clip_id):
-    return bool(c.execute("SELECT 1 FROM posts WHERE clip_id=%s AND state IN ('posted','submitted')", (clip_id,)).fetchone())
+    return bool(c.execute("SELECT 1 FROM posts WHERE clip_id=%s AND state IN ('sending','posted','submitted')", (clip_id,)).fetchone())
 
 
 # ---- what you see ---------------------------------------------------------------------------------------------------
@@ -128,9 +128,10 @@ def view(r):
 
 def board(c):
     """Everything on the desk: to submit, ready, planned, held and done."""
-    rows = [view(r) for r in c.execute(ALL + "WHERE p.state IN ('queued','posted') OR p.submitted_at>now()-interval '14 days' ORDER BY p.due_at NULLS LAST, p.id").fetchall()]
+    rows = [view(r) for r in c.execute(ALL + "WHERE p.state IN ('queued','sending','posted') OR p.submitted_at>now()-interval '14 days' ORDER BY p.due_at NULLS LAST, p.id").fetchall()]
     far = datetime.max.replace(tzinfo=timezone.utc)
     return dict(submit=sorted((r for r in rows if r["state"] == "posted"), key=lambda r: r["deadline"] or far),
+                sending=[r for r in rows if r["state"] == "sending"],
                 ready=[r for r in rows if r["ready"]], planned=[r for r in rows if r["state"] == "queued" and r["live"] and not r["ready"]],
                 held=[r for r in rows if r["held"]], done=sorted((r for r in rows if r["state"] == "submitted"), key=lambda r: r["submitted_at"], reverse=True))
 
@@ -165,13 +166,13 @@ def posted(pid, url="", minutes_ago=0):
         r = get(c, pid)
         if not r:
             return "That post no longer exists."
-        if r["state"] != "queued":
-            return "This one is already marked as posted."
+        if r["state"] != "queued" and not (r["state"] == "sending" and r["auto_error"]):
+            return "This one is being posted now." if r["state"] == "sending" else "This one is already marked as posted."
         link, err = _link(c, r, url)
         if err:
             return err
         # the caption is kept as it was, so a later rule change doesn't rewrite the record
-        c.execute("UPDATE posts SET state='posted', posted_at=%s, url=%s, final_text=%s, reminded=1 WHERE id=%s", (now() - timedelta(minutes=minutes_ago), link, r["text"], pid))
+        c.execute("UPDATE posts SET state='posted', posted_at=%s, url=%s, final_text=%s, reminded=1, auto_error=NULL WHERE id=%s", (now() - timedelta(minutes=minutes_ago), link, r["text"], pid))
         db.log(c, "You", f"Posted on {r['platform']}: {r['title']}", r["cid"])
         replan(c)
 
@@ -186,7 +187,7 @@ def set_link(pid, url):
         link, err = _link(c, r, url)
         if err:
             return err
-        c.execute("UPDATE posts SET url=%s WHERE id=%s", (link, pid))
+        c.execute("UPDATE posts SET url=%s, auto_error=NULL WHERE id=%s", (link, pid))  # with a link, the autopilot may submit it
 
 
 def submitted(pid, url=""):
@@ -198,10 +199,16 @@ def submitted(pid, url=""):
         link, err = _link(c, r, url)
         if err or not link:
             return err or "Paste the post's link first."
-        c.execute("UPDATE posts SET state='submitted', submitted_at=now(), url=%s, terms=%s WHERE id=%s",
-                  (link, Jsonb(books.terms(r["facts"], r["platform"], r["source_key"])), pid))
-        late = f", {round((now() - r['deadline']).total_seconds() / 60)} minutes late" if r["late"] else ""
-        db.log(c, "You", f"Submitted the {r['platform']} link{late}: {r['title']}", r["cid"])
+        c.execute("UPDATE posts SET url=%s WHERE id=%s", (link, pid))
+        mark_submitted(c, pid, "You")
+
+
+def mark_submitted(c, pid, actor):
+    """Records the submission with the pay terms of that moment."""
+    r = get(c, pid)
+    c.execute("UPDATE posts SET state='submitted', submitted_at=now(), auto_error=NULL, terms=%s WHERE id=%s", (Jsonb(books.terms(r["facts"], r["platform"], r["source_key"])), pid))
+    late = f", {round((now() - r['deadline']).total_seconds() / 60)} minutes late" if r["late"] else ""
+    db.log(c, actor, f"Submitted the {r['platform']} link{late}: {r['title']}", r["cid"])
 
 
 def undo(pid):
@@ -215,9 +222,21 @@ def undo(pid):
                 return "This post has a decision or a payout on record. Remove those first."
             c.execute("UPDATE posts SET state='posted', submitted_at=NULL WHERE id=%s", (pid,))
         else:
-            c.execute("UPDATE posts SET state='queued', posted_at=NULL, url=NULL, final_text=NULL WHERE id=%s", (pid,))
+            c.execute("UPDATE posts SET state='queued', posted_at=NULL, url=NULL, final_text=NULL, sent_at=NULL, request_id=NULL, auto_error='You took this one back, so it waits for you' WHERE id=%s", (pid,))
             replan(c)
         db.log(c, "You", f"Took back a step for {r['platform']}: {r['title']}", r["cid"])
+
+
+def release(pid):
+    """Clears a problem, so the autopilot may take the post again."""
+    with db.tx() as c:
+        r = get(c, pid)
+        if not r or not r["auto_error"]:
+            return "There is no problem to clear."
+        # one that may already be live goes back only because you looked and said it isn't
+        c.execute("UPDATE posts SET auto_error=NULL, submit_tries=submit_tries+1, state=CASE WHEN state='sending' THEN 'queued' ELSE state END WHERE id=%s", (pid,))
+        db.log(c, "You", f"Told the autopilot to try again: {r['platform']}, {r['title']}", r["cid"])
+        replan(c)
 
 
 def skip(pid):
@@ -236,11 +255,16 @@ def reminders():
     """New reminders for the browser add-on to show. Each is given once."""
     out = []
     with db.tx() as c:
-        paused = db.settings(c)["paused"]
+        from ..autopilot import pilot
+        paused, auto = db.settings(c)["paused"], pilot.ready(c)
+        why = pilot.brake(c)
+        if why and not c.execute("SELECT 1 FROM settings WHERE key='brake_told' AND value=to_jsonb(%s::text)", (why,)).fetchone():
+            db.note(c, "brake_told", why)
+            out.append(dict(id="brake", title="The autopilot stopped itself", message=why, path="/autopilot"))
         for r in c.execute(ALL + "WHERE p.state IN ('queued','posted') ORDER BY p.id FOR UPDATE OF p").fetchall():
             view(r)
             stage, title = 0, ""
-            if r["ready"] and not paused:
+            if r["ready"] and not paused and (not auto or r["auto_error"]):
                 stage, title = 1, f"Ready to post on {r['platform']}"
             elif r["deadline"]:
                 left = (r["deadline"] - now()).total_seconds() / 60

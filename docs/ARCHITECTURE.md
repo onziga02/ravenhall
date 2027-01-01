@@ -1,6 +1,6 @@
 # RAVENHALL architecture
 
-**Status:** approved on 1 January 2027. Layers 1 to 5 are built. For campaigns you have joined, a browser add-on reads the rules and footage links through your own sign-in, and the footage is downloaded automatically. It follows version 2 of [the plan](RAVENHALL.md), built around paid campaigns.
+**Status:** approved on 1 January 2027. Layers 1 to 5 and the autopilot are built. The autopilot now joins, approves, posts and submits once your accounts are connected, which replaces the manual steps described below. For campaigns you have joined, a browser add-on reads the rules and footage links through your own sign-in, and the footage is downloaded automatically. It follows version 2 of [the plan](RAVENHALL.md), built around paid campaigns.
 
 ![System diagram](architecture-diagram.png)
 

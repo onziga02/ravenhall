@@ -1,6 +1,7 @@
 {% extends "base.html" %}{% import "desk.html" as d %}{% block body %}<h1>Post</h1>
 {% if not (desk.submit or desk.ready or desk.planned) %}<p class="dim">Nothing to post. Approve a clip, and it joins this queue for each platform its campaign allows.</p>{% endif %}
 {{d.urgent(desk)}}
+{% if desk.sending %}<h2>Being posted</h2>{% for p in desk.sending %}{% call d.line(p, None) %}<span class="{{'warn' if p.auto_error else 'dim'}}">{{p.auto_error or 'The autopilot is posting it'}}</span>{% endcall %}{% endfor %}{% endif %}
 {% if desk.planned %}<h2>Planned</h2><p class="dim">Spaced out so you don't flood an account. Change the pace under Health and settings.</p>{% for p in desk.planned %}{% call d.line(p, 'Open') %}<span class="dim">{{d.when(p.due_at)}}</span>{% endcall %}{% endfor %}{% endif %}
 {% if desk.held %}<h2>On hold</h2>{% for p in desk.held %}{% call d.line(p, None) %}<span class="warn">{{p.held}}</span>{% endcall %}{% endfor %}{% endif %}
 {% if desk.done %}<h2>Submitted in the last 14 days</h2>{% for p in desk.done %}{% call d.line(p, None) %}<span class="dim">{{d.when(p.submitted_at)}}{% if p.keep_until %}<br>Keep it up until {{p.keep_until.strftime('%d %b %Y')}}{% endif %}</span>{% endcall %}{% endfor %}{% endif %}{% endblock %}

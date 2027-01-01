@@ -85,7 +85,7 @@ def review(pid, result, why=""):
     if result == "rejected" and len(why.strip()) < 3:
         return "Write the reason the campaign gave, so RAVENHALL can learn from it. If it gave none, write “none given”."
     with db.tx() as c:
-        r = c.execute("UPDATE posts SET review=%s, review_note=%s WHERE id=%s AND state='submitted' RETURNING clip_id,platform", (result, why.strip()[:500], pid)).fetchone()
+        r = c.execute("UPDATE posts SET review=%s, review_note=%s, reviewed_at=now() WHERE id=%s AND state='submitted' RETURNING clip_id,platform", (result, why.strip()[:500], pid)).fetchone()
         if not r:
             return "Submit the link first."
         row = c.execute("SELECT m.title,f.campaign_id FROM clips k JOIN moments m ON m.id=k.moment_id JOIN footage f ON f.id=m.footage_id WHERE k.id=%s", (r["clip_id"],)).fetchone()

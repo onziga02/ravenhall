@@ -4,6 +4,7 @@ import sys
 import time
 
 from . import pipeline
+from .autopilot import pilot, poster, rewards
 from .core import config, db, jobs
 from .money import books
 from .media import downloads, moments, transcribe, vault
@@ -12,7 +13,8 @@ from .studio import clips
 
 HANDLERS = {"scan_source": scout.scan_source, "fetch_campaign": scout.fetch_campaign, "read_brief": pipeline.read_brief,
             "check_footage": vault.check, "transcribe": transcribe.transcribe, "find_moments": moments.find,
-            "make_preview": vault.make_preview, "make_clip": clips.make_clip, "check_clip": clips.check_clip, "read_joined": link.read_joined, "get_footage": downloads.get_footage, "youtube_views": books.youtube_views, "on_failed": vault.on_failed}
+            "make_preview": vault.make_preview, "make_clip": clips.make_clip, "check_clip": clips.check_clip, "read_joined": link.read_joined, "get_footage": downloads.get_footage, "youtube_views": books.youtube_views, "rewards_sync": rewards.sync, "check_accounts": poster.accounts,
+            "send_post": pilot.send_post, "watch_post": pilot.watch_post, "submit_post": pilot.submit_post, "on_failed": vault.on_failed}
 
 
 def schedule():
@@ -31,7 +33,24 @@ def schedule():
         c.execute("DELETE FROM jobs WHERE state='done' AND finished_at < now()-interval '7 days'")
 
 
-READING = 3  # raise this when the rule-reading code improves, so joined campaigns are read again
+last_tick = 0.0
+
+
+def autopilot():
+    """Once a minute."""
+    global last_tick
+    if time.time() - last_tick < 60:
+        return
+    last_tick = time.time()
+    with db.tx() as c:
+        if db.settings(c)["paused"]:
+            return
+        if db.secret(c, "UPLOAD_POST_KEY") and not c.execute("SELECT 1 FROM jobs WHERE kind='check_accounts' AND created_at>now()-interval '6 hours'").fetchone():
+            jobs.enqueue(c, "check_accounts", dedupe="check_accounts")
+    pilot.tick()
+
+
+READING = 4  # raise this when the rule-reading code improves, so joined campaigns are read again
 
 
 def reread():
@@ -62,6 +81,7 @@ def main(lane):
                 seen(lane)
                 if lane == "main":
                     schedule()
+                    autopilot()
                 if not jobs.run_one(HANDLERS, lane):
                     break
         except Exception:  # for example, the database restarting

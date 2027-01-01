@@ -19,4 +19,6 @@ WHISPER_MODEL = os.environ.get("WHISPER_MODEL", "small")
 
 
 def ai_available() -> bool:
-    return bool(os.environ.get("ANTHROPIC_API_KEY"))
+    from . import db
+    with db.tx() as c:
+        return bool(db.secret(c, "ANTHROPIC_API_KEY"))
