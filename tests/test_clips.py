@@ -175,3 +175,19 @@ def test_captions_follow_speech_and_resist_commands():
     a = captions.build(fixed, 4, hook=r"{\p1}Hi\Nyou")
     assert r"{\b9}" not in a and r"{\p1}" not in a and r"\N" not in a and "Ad,,0,0,0,,Ad" in a
     assert [len(g) for g in captions.groups(fixed, 30)] == [2, 1]
+
+
+def test_captions_are_real_and_not_repeated():
+    w = lambda t: [[x, i, i + 1] for i, x in enumerate(t.split())]
+    said = w("Here we go! That was the best one today. I can not believe it happened.")
+    assert clips.spoken_caption(said, set()) == "That was the best one today."
+    assert clips.spoken_caption(said, {"that was the best one today."}).startswith("I can not")
+    assert clips.spoken_caption(w("Here we go!"), set()) == ""
+    assert any(r["status"] == "fail" for r in check.rule_checks([], {}, "", ["TikTok"])[0])
+
+
+def test_rules_about_the_post_wait_until_later():
+    rule = lambda k, t: dict(key=k, label="You must", value=t, answer=None, blocking=False, question=None)
+    out, judge = check.rule_checks([rule("dos0", "Keep the post up for 30 days"), rule("donts0", "Hide your likes"), rule("dos1", "Tag the client"),
+                                    rule("dos2", "Show a card rip in every clip")], {"tags": ["@x"]}, "Hi", ["TikTok"])
+    assert [r["status"] for r in out] == ["later", "later"] and [j["told"] for j in judge] == ["Show a card rip in every clip"]

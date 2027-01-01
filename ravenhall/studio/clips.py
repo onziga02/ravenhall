@@ -60,6 +60,11 @@ def words_in(c, k, start, end):
     return captions.fix([[w, max(0, a - start), min(b, end) - start] for w, a, b in words if a >= start - 0.05 and a < end - 0.05], k["fixes"])
 
 
+def spoken_caption(words, used):
+    """The first real sentence in the clip that no other clip of this campaign uses, or nothing."""
+    return next((s["text"][:200] for s in moments.sentences(words) if len(s["text"].split()) >= 5 and s["text"].lower() not in used), "")
+
+
 def make_clip(clip_id, client=None):
     from ..pipeline import current_rules
     with db.tx() as c:
@@ -71,12 +76,14 @@ def make_clip(clip_id, client=None):
         start, end = span(k)
         words = words_in(c, k, start, end)
         rules = current_rules(c, k["campaign_id"])
+        used = {r["caption"].lower() for r in c.execute("SELECT k.caption FROM clips k JOIN moments m ON m.id=k.moment_id JOIN footage f ON f.id=m.footage_id "
+                                                        "WHERE f.campaign_id=%s AND k.id<>%s AND k.caption IS NOT NULL", (k["campaign_id"], clip_id))}
     said = " ".join(w[0] for w in words)
     if k["caption"] is None:  # the first time; later versions keep your text
         if client or config.ai_available():
             k["hook"], k["caption"] = post.write(said, rules, client)
         else:
-            k["hook"], k["caption"] = "", k["title"].rstrip("…")
+            k["hook"], k["caption"] = "", spoken_caption(words, used)
     dst = path_of(clip_id)
     dst.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as tmp:
