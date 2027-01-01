@@ -35,8 +35,9 @@ def _web(http=None):
 
 
 def _load(c, lock=False):
-    r = c.execute("SELECT value v FROM secrets WHERE key='rewards'" + (" FOR UPDATE" if lock else "")).fetchone()
-    return json.loads(r["v"]) if r else {}
+    if lock:
+        c.execute("SELECT 1 FROM secrets WHERE key='rewards' FOR UPDATE")
+    return json.loads(db.secret(c, "rewards") or "{}")
 
 
 def connected(c):

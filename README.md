@@ -66,13 +66,13 @@ The browser add-on shows a reminder when a clip is ready, and again at about 20 
 
 ## Turn on the autopilot
 
-Open **Autopilot** and finish its four steps: a Claude API key, your Content Rewards sign-in (choose **Read and write**), an [Upload-Post](https://www.upload-post.com/) key with your social accounts linked there, and the browser add-on. Until all of them work, nothing is joined, posted or submitted for you.
+Open **Autopilot** and finish its four steps: a Claude API key, your Content Rewards sign-in (choose **Read and write**), an [Upload-Post](https://www.upload-post.com/) key with your social accounts linked there, and the browser add-on. Then press **Start**. Before that, nothing is joined, posted or submitted for you. Starting means it accepts each campaign's terms in your name.
 
 - **Joining** uses the Join button in your own browser, because Content Rewards has no official way to do it. Their terms don't mention automation either way, so this carries some risk for your account. It stops at anything it doesn't understand.
 - **Approving** happens only when every rule was checked by code or AI and passed.
 - **Posting** goes through Upload-Post with the paid partnership label switched on where the platform has one. A post is never sent twice, and never sent if its link couldn't be submitted.
 - **Submitting, views, decisions and payouts** use Content Rewards' own service for creators.
-- It stops itself if a post is flagged, or if 3 of the last 5 are rejected. **Switch off** stops it at any time.
+- It stops itself if a post is flagged, or if 3 of the last 5 are rejected. **Stop** stops it at any time.
 
 ## Keep the books
 

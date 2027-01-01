@@ -14,7 +14,7 @@ from . import poster, rewards
 
 
 def on(c):
-    return bool(db.settings(c)["autopilot"]) and not brake(c)
+    return bool(db.settings(c)["autopilot_on"]) and not brake(c)
 
 
 def brake(c):
@@ -27,14 +27,18 @@ def linked(c):
     return r["v"] if r and db.secret(c, "UPLOAD_POST_KEY") else dict(user=None, linked=[])
 
 
+def connected(c):
+    return bool(db.secret(c, "ANTHROPIC_API_KEY") and rewards.connected(c) and linked(c)["linked"])
+
+
 def ready(c):
-    """Everything is connected and switched on."""
-    return bool(on(c) and db.secret(c, "ANTHROPIC_API_KEY") and rewards.connected(c) and linked(c)["linked"])
+    """Everything is connected, and you pressed Start."""
+    return on(c) and connected(c)
 
 
 def switch(want):
     with db.tx() as c:
-        db.set_setting(c, "autopilot", want)
+        db.set_setting(c, "autopilot_on", want)
         c.execute("DELETE FROM settings WHERE key='autopilot_brake'")
         db.note(c, "autopilot_since", time.time())
         c.execute("UPDATE posts SET flagged=false WHERE flagged")
@@ -56,6 +60,16 @@ def watch(c):
 
 
 # ---- joining --------------------------------------------------------------------------------------------------------
+
+ADDON = (1, 2)  # the first version that can join
+
+
+def addon_ok(c):
+    """True when the add-on reported in lately and is new enough."""
+    r = c.execute("SELECT (value#>>'{}')::timestamptz>now()-interval '40 minutes' ok FROM settings WHERE key='link_seen'").fetchone()
+    v = c.execute("SELECT value v FROM settings WHERE key='link_version'").fetchone()
+    return bool(r and r["ok"] and v and tuple(int(x) for x in v["v"].split(".") if x.isdigit()) >= ADDON)
+
 
 def to_join():
     """The next campaign for the browser add-on to join, or None. Each is tried at most twice."""

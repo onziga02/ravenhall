@@ -93,6 +93,7 @@ def joined(site, tmp_path, monkeypatch):
 def connect(c):
     db.set_secret(c, "ANTHROPIC_API_KEY", "sk-ant-x")
     db.set_secret(c, "UPLOAD_POST_KEY", "k")
+    db.set_setting(c, "autopilot_on", True)
     db.note(c, "poster", dict(user="me", linked=["TikTok"]))
     db.set_secret(c, "rewards", json.dumps(dict(client_id="app1", access="a", refresh="r0", scope=rewards.SCOPE, expires=time.time() + 500)))
 
@@ -191,7 +192,7 @@ def test_submission_retries_with_care(joined, site):
 
 @pytest.mark.parametrize("change,why", [
     ("UPDATE campaigns SET cr_id=NULL", "doesn't list"), ("UPDATE campaigns SET source_key='vyro'", "Only Content Rewards"),
-    ("UPDATE settings SET value='0' WHERE key='max_waiting'", "waiting for a decision"), ("UPDATE settings SET value='false' WHERE key='autopilot'", "connected"),
+    ("UPDATE settings SET value='0' WHERE key='max_waiting'", "waiting for a decision"), ("UPDATE settings SET value='false' WHERE key='autopilot_on'", "connected"),
     ("DELETE FROM secrets WHERE key='rewards'", "connected"), ("UPDATE settings SET value='{\"user\":\"me\",\"linked\":[\"YouTube\"]}' WHERE key='poster'", "isn't linked")])
 def test_never_posts_what_it_cannot_submit(joined, change, why):
     with db.tx() as c:
@@ -295,7 +296,10 @@ def test_approves_only_when_ai_checked_everything(joined, monkeypatch, ai, state
 
 def test_page_and_keys(me, web_client, monkeypatch):
     page = me.get("/autopilot").text
-    assert "Waiting for the steps below" in page
+    assert "Not running yet" in page
+    me.post("/autopilot/on", headers=H)
+    with db.tx() as c:
+        assert not pilot.on(c)  # it can't be started half connected
     me.post("/autopilot/key", data={"name": "ANTHROPIC_API_KEY", "key": "sk-ant-" + "q" * 30}, headers=H)
     page = me.get("/autopilot").text
     assert "q" * 30 not in page and me.get("/health").status_code == 200
@@ -304,9 +308,37 @@ def test_page_and_keys(me, web_client, monkeypatch):
         lambda r: httpx.Response(200, json={"profiles": [{"username": "me", "social_accounts": {"tiktok": {"handle": "x"}, "instagram": ""}}]}))))
     me.post("/autopilot/key", data={"name": "UPLOAD_POST_KEY", "key": "u" * 40}, headers=H)
     assert "Linked: TikTok" in me.get("/autopilot").text
+    with db.tx() as c:
+        connect(c)
+        db.set_setting(c, "autopilot_on", False)
+        assert not pilot.ready(c)  # connecting alone never starts it
+        assert "sk-ant" not in str(c.execute("SELECT value FROM secrets").fetchall())
+    page = me.get("/autopilot").text
+    assert "accepting each campaign's terms in your name" in page
+    me.post("/autopilot/on", headers=H)
+    assert ">Stop</button>" in me.get("/autopilot").text
     me.post("/autopilot/off", headers=H)
-    assert "Switch on" in me.get("/autopilot").text
+    assert ">Start</button>" in me.get("/autopilot").text
     web_client.cookies.clear()
     assert web_client.get("/autopilot").headers["location"] == "/login"
     assert "expired" in web_client.get("/connect/callback?code=a&state=b").text
     assert web_client.get("/link/join").status_code == 403
+
+
+def test_addon_must_be_new_enough(web_client):
+    from ravenhall.core import config
+    for v, want in (("", False), ("1.1", False), ("1.2", True), ("1.10", True)):
+        web_client.get("/link/todo", headers={"X-Ravenhall-Key": config.LINK_KEY, "X-Ravenhall-Version": v})
+        with db.tx() as c:
+            assert pilot.addon_ok(c) is want
+
+
+def test_starting_while_another_part_works():
+    """A restart must not need the tables to itself when nothing changed."""
+    import threading
+    with db.tx() as c:
+        c.execute("LOCK TABLE campaigns, posts IN ROW EXCLUSIVE MODE")
+        t = threading.Thread(target=db.init, daemon=True)
+        t.start()
+        t.join(5)
+        assert not t.is_alive()

@@ -1,7 +1,12 @@
 """Database connection, tables, history and the settings a person can change."""
+import base64
+import hashlib
 import os
+import time
 from contextlib import contextmanager
 
+from cryptography.fernet import Fernet, InvalidToken
+from psycopg import errors
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from psycopg_pool import ConnectionPool
@@ -116,7 +121,7 @@ DEFAULTS = {
     "timezone": "UTC",
     "max_video_gb": 10,
     "max_videos_per_campaign": 20,
-    "autopilot": True,  # does nothing until every connection is made
+    "autopilot_on": False,  # you press Start once everything is connected
     "joins_per_day": 2,
     "max_joined": 5,
     "join_score": 60,
@@ -155,9 +160,25 @@ def tx():
 
 
 def init():
+    """Brings the tables up to date. Another part may already be working, so a clash is simply tried again."""
+    for left in range(5, -1, -1):
+        try:
+            return _init()
+        except (errors.DeadlockDetected, errors.LockNotAvailable):
+            if not left:
+                raise
+            time.sleep(1)
+
+
+def _init():
+    now = hashlib.sha256(SCHEMA.encode()).hexdigest()
     with tx() as c:
         c.execute("SELECT pg_advisory_xact_lock(7201)")  # web and worker may start together
-        c.execute(SCHEMA)
+        old = c.execute("SELECT to_regclass('settings') t").fetchone()["t"] and c.execute("SELECT value v FROM settings WHERE key='schema'").fetchone()
+        if not old or old["v"] != now:  # changing tables needs them to itself, so it is done only when something changed
+            c.execute("SET LOCAL lock_timeout='15s'")
+            c.execute(SCHEMA)
+            note(c, "schema", now)
         for k, v in DEFAULTS.items():
             c.execute("INSERT INTO settings VALUES(%s,%s) ON CONFLICT DO NOTHING", (k, Jsonb(v)))
         for s in SOURCES:
@@ -186,10 +207,19 @@ def secret(c, key):
     if v := os.environ.get(key):
         return v
     r = c.execute("SELECT value v FROM secrets WHERE key=%s", (key,)).fetchone()
-    return r["v"] if r else ""
+    try:
+        return _box().decrypt(r["v"].encode()).decode() if r else ""
+    except InvalidToken:  # .env was replaced, so the old keys can't be read any more
+        return ""
+
+
+def _box():
+    """Keys are stored scrambled with SECRET_KEY from .env, so a copy of the database alone doesn't reveal them."""
+    return Fernet(base64.urlsafe_b64encode(hashlib.sha256(b"secrets" + config.SECRET_KEY.encode()).digest()))
 
 
 def set_secret(c, key, value):
+    value = _box().encrypt(value.encode()).decode()
     c.execute("INSERT INTO secrets VALUES(%s,%s) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (key, value))
 
 

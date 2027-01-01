@@ -8,7 +8,7 @@ let busy = false;
 async function home(path, body) {
   const r = await fetch(HOME + path, {
     method: body ? "POST" : "GET", credentials: "omit", cache: "no-store",
-    headers: {"X-Ravenhall-Key": RAVENHALL_KEY, "Content-Type": "application/json"},
+    headers: {"X-Ravenhall-Key": RAVENHALL_KEY, "X-Ravenhall-Version": chrome.runtime.getManifest().version, "Content-Type": "application/json"},
     body: body && JSON.stringify(body)
   });
   if (!r.ok) throw new Error("RAVENHALL answered " + r.status);

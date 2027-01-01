@@ -98,7 +98,9 @@ class LinkPage(BaseModel):
 
 
 @app.get("/link/todo")
-def link_todo():
+def link_todo(request: Request):
+    with db.tx() as c:
+        db.note(c, "link_version", re.sub(r"[^\d.]", "", request.headers.get("x-ravenhall-version", ""))[:20])
     return {"ids": link.todo()}
 
 
@@ -279,9 +281,9 @@ def moment_video(mid: int):
 def autopilot(request: Request):
     with db.tx() as c:
         keep = pilot.linked(c)
-        ctx = dict(cfg=db.settings(c), brake=pilot.brake(c), ready=pilot.ready(c), claude=bool(db.secret(c, "ANTHROPIC_API_KEY")), rewards=rewards.connected(c),
+        ctx = dict(cfg=db.settings(c), brake=pilot.brake(c), ready=pilot.ready(c), connected=pilot.connected(c), claude=bool(db.secret(c, "ANTHROPIC_API_KEY")), rewards=rewards.connected(c),
                    key=bool(db.secret(c, "UPLOAD_POST_KEY")), linked=keep["linked"],
-                   addon=c.execute("SELECT (value#>>'{}')::timestamptz>now()-interval '40 minutes' ok FROM settings WHERE key='link_seen'").fetchone(),
+                   addon=pilot.addon_ok(c),
                    stuck=c.execute(desk.ALL + "WHERE p.auto_error IS NOT NULL AND p.state IN ('queued','sending','posted') ORDER BY p.id").fetchall(),
                    did=c.execute("SELECT h.*, c.title FROM history h LEFT JOIN campaigns c ON c.id=h.campaign_id WHERE actor IN ('Autopilot','Content Rewards') ORDER BY h.id DESC LIMIT 30").fetchall())
     return show(request, "autopilot.html", **ctx)
@@ -291,6 +293,9 @@ def autopilot(request: Request):
 def autopilot_do(action: str, name: str = Form(""), key: str = Form(""), joins_per_day: int = Form(2), max_joined: int = Form(5), join_score: int = Form(60), max_waiting: int = Form(10)):
     msg = "Saved."
     if action in ("on", "off"):
+        with db.tx() as c:
+            if action == "on" and not pilot.connected(c):
+                return back("/autopilot", "Finish steps 1 to 3 first.")
         pilot.switch(action == "on")
         msg = f"Autopilot is {action}."
     elif action == "key" and name in ("ANTHROPIC_API_KEY", "UPLOAD_POST_KEY"):
