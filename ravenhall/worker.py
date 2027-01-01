@@ -7,10 +7,11 @@ from . import pipeline
 from .core import db, jobs
 from .media import downloads, moments, transcribe, vault
 from .sources import link, scout
+from .studio import clips
 
 HANDLERS = {"scan_source": scout.scan_source, "fetch_campaign": scout.fetch_campaign, "read_brief": pipeline.read_brief,
             "check_footage": vault.check, "transcribe": transcribe.transcribe, "find_moments": moments.find,
-            "make_preview": vault.make_preview, "read_joined": link.read_joined, "get_footage": downloads.get_footage, "on_failed": vault.on_failed}
+            "make_preview": vault.make_preview, "make_clip": clips.make_clip, "check_clip": clips.check_clip, "read_joined": link.read_joined, "get_footage": downloads.get_footage, "on_failed": vault.on_failed}
 
 
 def schedule():

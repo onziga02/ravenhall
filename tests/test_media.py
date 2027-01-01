@@ -246,6 +246,6 @@ def test_pages(place, cid, clip):
         part = me.get(f"/moments/{m}/video", headers={"range": "bytes=0-9"})
         assert part.status_code == 206 and len(part.content) == 10
         me.post(f"/moments/{m}/approve", headers=H)
-        assert "Approved" in me.get(page).text and "100%" in me.get("/footage").text
+        assert "Chosen" in me.get(page).text and "100%" in me.get("/footage").text
         assert me.get("/").status_code == me.get("/health").status_code == 200
         assert me.post(page + "/remove", headers=H).status_code == 303

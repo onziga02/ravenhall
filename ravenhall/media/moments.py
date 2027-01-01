@@ -161,6 +161,7 @@ def with_ai(sents, lo, hi, want, rules, client=None):
 
 def find(footage_id, client=None):
     from ..pipeline import current_rules
+    from ..studio import clips
     with db.tx() as c:
         f = vault.get(c, footage_id)
         if not f:
@@ -177,7 +178,7 @@ def find(footage_id, client=None):
         if not c.execute("SELECT 1 FROM footage WHERE id=%s FOR UPDATE", (footage_id,)).fetchone():
             return
         # decisions you already made are kept; only undecided suggestions are replaced
-        old = [r["id"] for r in c.execute("DELETE FROM moments WHERE footage_id=%s AND state='suggested' RETURNING id", (footage_id,)).fetchall()]
+        old = [r["id"] for r in c.execute("DELETE FROM moments WHERE footage_id=%s AND state='suggested' AND id NOT IN (SELECT moment_id FROM clips) RETURNING id", (footage_id,)).fetchall()]
         kept = c.execute("SELECT start_s,end_s FROM moments WHERE footage_id=%s", (footage_id,)).fetchall()
         n = 0
         for p in picks:
@@ -190,6 +191,7 @@ def find(footage_id, client=None):
             n += 1
         c.execute("UPDATE footage SET state='ready', found_by=%s, error=%s WHERE id=%s",
                   (by, None if n or kept else f"No moment of {lo} to {hi} seconds stood out.", footage_id))
+        clips.start_best(c, footage_id)
         db.log(c, "Clip finder", f"Found {n} moments in {f['name']}", f["campaign_id"])
     for i in old:
         vault.preview_path(i).unlink(missing_ok=True)
@@ -201,6 +203,11 @@ def decide(mid, state):
         r = c.execute("UPDATE moments SET state=%s WHERE id=%s RETURNING footage_id,title", (state, mid)).fetchone()
         if not r:
             return None, "That moment no longer exists."
+        from ..studio import clips
+        if state == "approved":
+            clips.create(c, mid)
+        else:  # an approved clip is only undone on its own page
+            c.execute("DELETE FROM clips WHERE moment_id=%s AND state NOT IN ('approved','rejected')", (mid,))
         cid = vault.get(c, r["footage_id"])["campaign_id"]
         db.log(c, "You", {"approved": "Approved", "rejected": "Rejected", "suggested": "Reconsidered"}[state] + f" a moment: {r['title']}", cid)
         return r["footage_id"], None

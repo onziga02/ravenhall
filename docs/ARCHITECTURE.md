@@ -1,6 +1,6 @@
 # RAVENHALL architecture
 
-**Status:** approved on 1 January 2027. Layers 1 and 2 are built. For campaigns you have joined, a browser add-on reads the rules and footage links through your own sign-in, and the footage is downloaded automatically. It follows version 2 of [the plan](RAVENHALL.md), built around paid campaigns.
+**Status:** approved on 1 January 2027. Layers 1, 2 and 3 are built. For campaigns you have joined, a browser add-on reads the rules and footage links through your own sign-in, and the footage is downloaded automatically. It follows version 2 of [the plan](RAVENHALL.md), built around paid campaigns.
 
 ![System diagram](architecture-diagram.png)
 

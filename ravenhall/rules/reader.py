@@ -83,7 +83,9 @@ def build(brief, ai=None, submit_minutes=None, has_private=False):
             ("min_payout", "Minimum payout", money), ("max_payout", "Maximum payout per clip", money),
             ("min_views", "Minimum views", lambda v: f"{v:,}"), ("audience", "Audience", str),
             ("paid_countries", "Pays for viewers in", str),
-            ("tags", "Tags", ", ".join)):
+            ("caption_words", "Caption must include", ", ".join), ("banned_words", "Words to avoid", ", ".join),
+            ("keep_days", "Keep the post up", lambda v: f"At least {v} days"),
+            ("tags", "Tags", lambda v: ", ".join(t + (f" ({' and '.join(facts['tag_platforms'][t])} only)" if t in facts.get("tag_platforms", {}) else "") for t in v))):
         if key in facts:
             rules.append(rule(key, label, show(facts[key]), quote=q(key)))
 

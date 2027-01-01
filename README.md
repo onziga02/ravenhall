@@ -5,8 +5,9 @@ Finds paid clipping campaigns, turns their rules into checklists, and scores whi
 **Built so far**
 - **Layer 1, the campaign desk:** finds campaigns on Content Rewards, reads their rules and scores them.
 - **Layer 2, the clip finder:** turns a campaign's video into text, suggests the best moments, and lets you approve or reject them.
+- **Layer 3, the editor and checker:** turns the strongest moments into vertical clips with captions and an ad label, writes the post caption, and tests each clip against the campaign's rules.
 
-It doesn't edit finished clips, join campaigns or post anything yet.
+It doesn't join campaigns or post anything yet.
 
 ## Start it on Windows
 
@@ -39,6 +40,15 @@ YouTube links are not downloaded, because YouTube doesn't allow it. Ask the camp
 4. Review the suggestions under **Footage**.
 
 The first video also downloads the speech model (about 500 MB). Speech is read on your own computer, and the video never leaves it. With a Claude API key, the text of the speech is sent to Claude to choose moments. Without one, a basic finder judges wording and rhythm only.
+
+## Review finished clips
+
+RAVENHALL makes clips from the three strongest moments of each video without asking. Change that number under **Health and settings**. Open **Clips** to watch one, change its hook, caption, picture or trims, and approve or reject it. You can download a clip once you approve it.
+
+- A clip that breaks a rule, or has an unanswered rule, can't be approved.
+- Required words, tags and #ad are added to every caption by code.
+- With a Claude API key, Claude also checks written rules, using the spoken words and still pictures from the clip. Anything it isn't sure of is left for you. Without a key, you check those rules yourself.
+- Switch on the platform's own paid-partnership label when you post.
 
 ## Turn on AI reading
 

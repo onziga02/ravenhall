@@ -60,6 +60,13 @@ CREATE TABLE IF NOT EXISTS downloads(
   id bigserial PRIMARY KEY, campaign_id bigint NOT NULL REFERENCES campaigns ON DELETE CASCADE, url text NOT NULL,
   name text, state text NOT NULL DEFAULT 'waiting', error text, done bigint NOT NULL DEFAULT 0, total bigint,
   created_at timestamptz NOT NULL DEFAULT now(), UNIQUE(campaign_id, url));
+CREATE TABLE IF NOT EXISTS clips(
+  id bigserial PRIMARY KEY, moment_id bigint NOT NULL UNIQUE REFERENCES moments ON DELETE CASCADE,
+  state text NOT NULL DEFAULT 'making', version int NOT NULL DEFAULT 1, hook text NOT NULL DEFAULT '', caption text,
+  layout text NOT NULL DEFAULT 'fit', show_words boolean NOT NULL DEFAULT true, ad_on_screen boolean NOT NULL DEFAULT true,
+  trim_start real NOT NULL DEFAULT 0, trim_end real NOT NULL DEFAULT 0, fixes text NOT NULL DEFAULT '',
+  said text NOT NULL DEFAULT '', seconds real, checks jsonb NOT NULL DEFAULT '[]', error text,
+  created_at timestamptz NOT NULL DEFAULT now());
 """
 
 DEFAULTS = {
@@ -71,6 +78,7 @@ DEFAULTS = {
     "scan_minutes": 60,
     "max_campaigns_per_scan": 25,
     "moments_per_video": 10,
+    "auto_clips": 3,
     "max_video_gb": 10,
     "max_videos_per_campaign": 20,
 }

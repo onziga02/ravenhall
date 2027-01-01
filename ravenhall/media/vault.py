@@ -95,6 +95,9 @@ def on_failed(job, error):
     if fid := job["payload"].get("footage_id"):
         with db.tx() as c:
             c.execute("UPDATE footage SET state='failed', error=%s WHERE id=%s", (error[:500], fid))
+    if kid := job["payload"].get("clip_id"):
+        with db.tx() as c:
+            c.execute("UPDATE clips SET state='failed', error=%s WHERE id=%s", (error[:500], kid))
     if did := job["payload"].get("download_id"):
         with db.tx() as c:
             c.execute("UPDATE downloads SET state='failed', error=%s WHERE id=%s", (error[:500], did))
@@ -148,10 +151,13 @@ def remove(fid):
         if not f:
             return None
         ids = [r["id"] for r in c.execute("SELECT id FROM moments WHERE footage_id=%s", (fid,))]
+        made = [r["id"] for r in c.execute("SELECT id FROM clips WHERE moment_id=ANY(%s)", (ids,))]
         c.execute("DELETE FROM footage WHERE id=%s", (fid,))
         db.log(c, "You", f"Removed footage: {f['name']}", f["campaign_id"])
     for i in ids:
         preview_path(i).unlink(missing_ok=True)
+    for i in made:
+        (config.DATA_DIR / "clips" / f"{i}.mp4").unlink(missing_ok=True)
     if f["location"].startswith("upload:"):
         path_of(f).unlink(missing_ok=True)
     return f["campaign_id"]

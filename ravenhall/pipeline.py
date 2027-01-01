@@ -10,6 +10,7 @@ from .judge.score import judge
 from .media import downloads, transcribe
 from .rules import ai, reader
 from .rules.extract import extract, sentences
+from .studio import clips
 
 STATES = {
     "found": "Reading", "needs_answer": "Needs an answer", "waiting": "Waiting for you", "joined": "Joined",
@@ -119,6 +120,7 @@ def read_brief(brief_id, client=None):
         db.log(c, "Rule reader", f"Read the brief and wrote {len(rules)} rules", b["campaign_id"])
         rejudge(c, b["campaign_id"])
         transcribe.answers_changed(c, b["campaign_id"])
+        clips.recheck(c, b["campaign_id"])
         downloads.collect(c, b["campaign_id"])
 
 
@@ -162,6 +164,7 @@ def answer_rule(rule_id, answer):
         db.log(c, "You", f"Answered “{r['label']}”: {answer[:200]}", r["campaign_id"])
         rejudge(c, r["campaign_id"])
         transcribe.answers_changed(c, r["campaign_id"])
+        clips.recheck(c, r["campaign_id"])
 
 
 def decide(cid, action):

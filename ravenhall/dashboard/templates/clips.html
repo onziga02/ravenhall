@@ -1,0 +1,2 @@
+{% extends "base.html" %}{% block body %}<h1>Clips</h1>
+{% for k in rows %}<div class="card row"><div><a href="/clips/{{k.id}}"><b>{{k.title}}</b></a><br><span class="dim">{{k.campaign}}{% if k.seconds %} · {{k.seconds|round|int}} seconds{% endif %}</span></div><span class="{{'go' if k.state in ('passed','approved') else 'stop' if k.state in ('blocked','failed') else 'warn'}}">{{KSTATES[k.state]}}</span></div>{% else %}<p class="dim">No clips yet. They are made from the strongest moments in your campaigns' footage.</p>{% endfor %}{% endblock %}

@@ -161,14 +161,37 @@ def extract(text):
         # clipper count
         if m := re.search(r"\b(\d[\d,.]*)\s?([Kk])?\s+(?:clippers|creators|participants|members)\b", s, re.I):
             put("clippers", int(number(m[1], m[2])), s)
+        # how long the post must stay up
+        if (m := re.search(r"\b(\d+)\s*days?\b", s, re.I)) and re.search(r"\b(keep|stay|remain|leave|live|up)\b", s, re.I) and re.search(r"\b(posts?|videos?|clips?|up|live)\b", s, re.I):
+            put("keep_days", int(m[1]), s)
         # gambling
         if GAMBLING.search(s) and not NEGATION.search(s):
             put("gambling", True, s)
 
-    tags = []
+    # words a caption must or must not use
+    must, never = [], []
+    for i, s in enumerate(ss):
+        said = re.findall(r"[\"“]([^\"”“]{2,60})[\"”]", s)
+        if said and re.search(r"\b(say|use|mention|include|claim|write|call)\w*\b", s, re.I) and NEGATION.search(s):
+            never += [(w.strip(" .,"), s) for w in said]
+        elif said and re.search(r"\bcaptions?\b", s, re.I):
+            must += [(w.strip(" .,"), s) for w in said]
+        elif re.fullmatch(r"use (?:this |the )?caption:?", s, re.I) and i + 1 < len(ss) and len(ss[i + 1]) <= 80:
+            must.append((ss[i + 1], s + " / " + ss[i + 1]))
+    for key, got in (("caption_words", must), ("banned_words", never)):
+        if got:
+            put(key, list({w.lower(): w for w, _ in reversed(got)}.values())[::-1], got[0][1])
+
+    tags, where = [], {}
     for s in ss:
         if not NEGATION.search(s):
-            tags += [(t, s) for t in re.findall(r"(?<!\w)[#@][A-Za-z]\w{1,40}", s)]
+            here = re.findall(r"(?<!\w)[#@][A-Za-z]\w{1,40}", s)
+            tags += [(t, s) for t in here]
+            named = platforms_in(re.sub(r"[#@]\w+", "", s))
+            if named and re.search(r"\bonly\b|\bon\b", s, re.I):
+                where.update({t: named for t in here})
+    if where:
+        put("tag_platforms", where, tags[0][1])
     if tags:
         put("tags", sorted({t for t, _ in tags}, key=str.lower), tags[0][1])
     return f

@@ -16,6 +16,7 @@ from ..core import config, db, jobs
 from ..media import downloads, moments, transcribe, vault
 from ..rules.ai import spent_today
 from ..sources import link
+from ..studio import clips, post
 
 if len(config.DASHBOARD_PASSWORD) < 10 or len(config.SECRET_KEY) < 32:
     raise RuntimeError("Set DASHBOARD_PASSWORD (10+ characters) and SECRET_KEY (32+ characters) before starting.")
@@ -31,6 +32,7 @@ async def lifespan(_):
 app = FastAPI(title="RAVENHALL", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 T = Jinja2Templates(Path(__file__).parent / "templates")
 T.env.globals["STATES"] = pipeline.STATES
+T.env.globals["KSTATES"] = clips.STATES
 T.env.globals["DSTATES"] = downloads.STATES
 T.env.globals["FSTATES"] = vault.STATES
 T.env.filters["clock"] = lambda s: f"{int(s) // 3600}:{int(s) % 3600 // 60:02}:{int(s) % 60:02}" if s >= 3600 else f"{int(s) // 60}:{int(s) % 60:02}"
@@ -133,7 +135,8 @@ def today(request: Request):
         join = c.execute("SELECT * FROM campaigns WHERE state='waiting' ORDER BY score DESC LIMIT 20").fetchall()
         counts = {r["state"]: r["n"] for r in c.execute("SELECT state,count(*) n FROM campaigns GROUP BY state")}
         review = c.execute(REVIEW + "HAVING count(*) FILTER(WHERE m.state='suggested')>0 ORDER BY f.id DESC LIMIT 20").fetchall()
-    return show(request, "today.html", review=review, ask=ask, join=join, counts=counts)
+        made = c.execute(clips.ONE + "WHERE k.state IN ('passed','yours','questions','blocked','failed') ORDER BY k.state='passed' DESC, k.state='yours' DESC, k.id DESC LIMIT 20").fetchall()
+    return show(request, "today.html", made=made, review=review, ask=ask, join=join, counts=counts)
 
 
 @app.get("/campaigns")
@@ -199,7 +202,7 @@ def footage(request: Request, fid: int):
         f = c.execute("SELECT f.*, c.title, c.facts FROM footage f JOIN campaigns c ON c.id=f.campaign_id WHERE f.id=%s", (fid,)).fetchone()
         if not f:
             raise HTTPException(404)
-        rows = c.execute("SELECT * FROM moments WHERE footage_id=%s ORDER BY (state='rejected'), score DESC, start_s", (fid,)).fetchall()
+        rows = c.execute("SELECT m.*, k.id clip, k.state kstate FROM moments m LEFT JOIN clips k ON k.moment_id=m.id WHERE footage_id=%s ORDER BY (m.state='rejected'), m.score DESC, start_s", (fid,)).fetchall()
     busy = f["state"] in ("checking", "listening", "finding") or any(not m["preview"] for m in rows)
     return show(request, "footage.html", f=f, moments=rows, busy=busy, limits=moments.limits(f["facts"]))
 
@@ -235,6 +238,47 @@ def moment_video(mid: int):
     if not p.is_file():
         raise HTTPException(404)
     return FileResponse(p, media_type="video/mp4")
+
+
+@app.get("/clips")
+def clip_list(request: Request):
+    with db.tx() as c:
+        rows = c.execute(clips.ONE + "ORDER BY (k.state='rejected'), k.id DESC LIMIT 200").fetchall()
+    return show(request, "clips.html", rows=rows, busy=any(r["state"] in ("making", "checking") for r in rows))
+
+
+@app.get("/clips/{kid}")
+def clip_page(request: Request, kid: int):
+    with db.tx() as c:
+        k = clips.get(c, kid)
+        if not k:
+            raise HTTPException(404)
+        on = clips.platforms(c, k["facts"])
+    return show(request, "clip.html", k=k, captions={p: post.final(k["caption"], k["facts"], p) for p in on} if k["caption"] else {},
+                ready=clips.path_of(kid).is_file() and k["state"] not in ("making", "failed"), busy=k["state"] in ("making", "checking"))
+
+
+@app.get("/clips/{kid}/video")
+def clip_video(kid: int, download: bool = False):
+    p = clips.path_of(kid)
+    with db.tx() as c:
+        k = clips.get(c, kid)
+    if not k or not p.is_file():
+        raise HTTPException(404)
+    if download and k["state"] != "approved":
+        return back(f"/clips/{kid}", "Approve the clip first.")
+    return FileResponse(p, media_type="video/mp4", filename=f"ravenhall-clip-{kid}.mp4" if download else None)
+
+
+@app.post("/clips/{kid}/edit")
+def clip_edit(kid: int, hook: str = Form(""), caption: str = Form(""), layout: str = Form("fit"), show_words: bool = Form(False), ad_on_screen: bool = Form(False),
+              trim_start: float = Form(0), trim_end: float = Form(0), fixes: str = Form("")):
+    return back(f"/clips/{kid}", clips.edit(kid, hook, caption, layout, show_words, ad_on_screen, trim_start, trim_end, fixes) or "Saved. The clip is being made again.")
+
+
+@app.post("/clips/{kid}/{action}")
+def clip_act(kid: int, action: str):
+    return back(f"/clips/{kid}", clips.decide(kid, action))
 
 
 @app.post("/campaigns/{cid}/{action}")
@@ -326,12 +370,12 @@ def retry(jid: int):
 
 @app.post("/settings")
 def save_settings(platforms: list[str] = Form([]), expected_views: int = Form(...), ai_daily_limit_usd: float = Form(...),
-                  allow_gambling: bool = Form(False)):
+                  allow_gambling: bool = Form(False), auto_clips: int = Form(3)):
     good = [p for p in ("TikTok", "Instagram", "YouTube", "Facebook", "X") if p in platforms]
-    if not good or not 100 <= expected_views <= 10_000_000 or not 0 <= ai_daily_limit_usd <= 1000:
+    if not good or not 100 <= expected_views <= 10_000_000 or not 0 <= ai_daily_limit_usd <= 1000 or not 0 <= auto_clips <= 10:
         return back("/health", "Check the settings: pick a platform and use sensible numbers.")
     with db.tx() as c:
-        for k, v in dict(platforms=good, expected_views=expected_views, ai_daily_limit_usd=ai_daily_limit_usd, allow_gambling=allow_gambling).items():
+        for k, v in dict(platforms=good, expected_views=expected_views, ai_daily_limit_usd=ai_daily_limit_usd, allow_gambling=allow_gambling, auto_clips=auto_clips).items():
             db.set_setting(c, k, v)
         db.log(c, "You", "Changed the settings")
         for r in c.execute("SELECT id FROM campaigns WHERE facts<>'{}' ORDER BY id").fetchall():
