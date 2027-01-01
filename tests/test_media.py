@@ -78,7 +78,7 @@ def answer_all(cid):
 
 def test_whole_path(place, cid):
     with db.tx() as c:
-        rid = c.execute("UPDATE rules SET key='length' WHERE blocking RETURNING id").fetchone()["id"]
+        rid = c.execute("UPDATE rules SET key='length', blocking=true WHERE key='meaning' RETURNING id").fetchone()["id"]
     fid, err = vault.add(cid, "Drive link in the brief", inbox_name="talk.mp4")
     assert err is None
     work()

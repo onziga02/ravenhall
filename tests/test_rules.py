@@ -75,7 +75,7 @@ def test_loose_platform_mention_is_a_question_not_a_fact():
 def test_without_ai_the_person_confirms_the_rest():
     _, rules = build(ICY)
     r = by(rules)
-    assert r["meaning"]["blocking"] and r["footage"]["blocking"]
+    assert r["meaning"]["question"] and not r["meaning"]["blocking"] and r["footage"]["blocking"]  # it goes to each clip instead
     assert r["meaning"]["before"] == r["footage"]["before"] == "clip"
 
 

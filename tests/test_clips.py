@@ -34,7 +34,7 @@ def made(place):
 
 
 def answer(text="none"):
-    for r in rows("SELECT r.id FROM rules r WHERE blocking"):
+    for r in rows("SELECT r.id FROM rules r WHERE blocking OR key='meaning'"):
         pipeline.answer_rule(r["id"], text)
     work()
 
@@ -54,7 +54,12 @@ def test_wording_rules_are_read():
 @pytest.mark.real
 def test_clip_is_made_checked_and_approved(made, me):
     k = clip_row()
-    assert k["state"] == "questions"  # an unanswered rule never passes
+    assert k["state"] == "yours" and any("full brief" in r["note"] for r in k["checks"])  # nobody has read the other rules
+    with db.tx() as c:
+        c.execute("UPDATE rules SET blocking=true WHERE key='meaning'")
+        clips.recheck(c, made)
+    work()
+    assert clip_row()["state"] == "questions"  # an unanswered rule never passes
     assert "questions" in clips.decide(k["id"], "approve")
     answer()
     k = clip_row()
@@ -119,7 +124,7 @@ def test_auto_clips_can_be_off(place):
     assert not clip_row()
     moments.decide(one("SELECT id FROM moments")["id"], "approved")
     work()
-    assert clip_row()["state"] == "questions"
+    assert clip_row()["state"] == "yours"
 
 
 @pytest.mark.parametrize("args,bad", [

@@ -79,8 +79,11 @@ def build(brief, ai=None, submit_minutes=None, has_private=False):
         rules.append(rule("length", "Length", f"{lo} to {hi} seconds" if lo and hi else
                           f"At least {lo} seconds" if lo else f"At most {hi} seconds", quote=q("length_min") or q("length_max")))
 
+    def each(key, one):
+        return ", ".join(f"{p} {money(v)}" for p, v in facts[key].items()) if key in facts else money(one)
+
     for key, label, show in (
-            ("min_payout", "Minimum payout", money), ("max_payout", "Maximum payout per clip", money),
+            ("min_payout", "Minimum payout", lambda v: each("min_payouts", v)), ("max_payout", "Maximum payout per clip", lambda v: each("max_payouts", v)),
             ("min_views", "Minimum views", lambda v: f"{v:,}"), ("audience", "Audience", str),
             ("paid_countries", "Pays for viewers in", str),
             ("caption_words", "Caption must include", ", ".join), ("banned_words", "Words to avoid", ", ".join),
@@ -88,6 +91,11 @@ def build(brief, ai=None, submit_minutes=None, has_private=False):
             ("tags", "Tags", lambda v: ", ".join(t + (f" ({' and '.join(facts['tag_platforms'][t])} only)" if t in facts.get("tag_platforms", {}) else "") for t in v))):
         if key in facts:
             rules.append(rule(key, label, show(facts[key]), quote=q(key)))
+
+    if not ai:  # with AI, each of these becomes its own rule below
+        for key, label in (("dos", "You must"), ("donts", "Never")):
+            for i, text in enumerate(facts.get(key, [])):
+                rules.append(rule(f"{key}{i}", label, text, by="person", quote=text))
 
     if "submit_minutes" in facts:
         rules.append(rule("submit_minutes", "Submit the link", f"Within {facts['submit_minutes']} minutes of posting", quote=q("submit_minutes")))
@@ -118,9 +126,8 @@ def build(brief, ai=None, submit_minutes=None, has_private=False):
         if any(x["kind"] == "gambling" for x in facts["red_flags"]):
             facts["gambling"] = True
     else:
-        rules.append(rule("meaning", "Everything else", "Only the hard facts were read, because no Claude API key is set",
-                          by="person", blocking=True,
-                          question="Read the full brief below. Write any other rules here, or write 'none'."))
+        rules.append(rule("meaning", "Everything else", "Check each clip against the full brief, because no Claude API key is set to read it",
+                          by="person", question="Any other rules to check on every clip? You can leave this, or write 'none' if the list above is complete."))
     return facts, rules
 
 

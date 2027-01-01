@@ -49,6 +49,8 @@ def extract(text):
     f = {}
     ss = sentences(text)
 
+    late, payouts = [], {}
+
     def put(key, value, quote, sure=True):
         if key not in f:
             f[key] = {"value": value, "quote": quote[:400], "sure": sure}
@@ -94,6 +96,16 @@ def extract(text):
         if loose:
             put("platforms", sorted({p for p, _ in loose}), loose[0][1], sure=False)
 
+    # a label with its amount on the next line
+    for i, s in enumerate(ss[:-1]):
+        if (m := re.fullmatch(r"(min|max)(?:imum)?(?: payout| pay| per (?:clip|post|video))+\W*", s, re.I)) and (a := re.match(MONEY, ss[i + 1])):
+            late.append((f"{m[1].lower()}_payout", number(a[1], a[2]), f"{s} / {ss[i + 1]}"))
+
+    # lists of what to do and what not to do, as written by the document reader
+    for key, mark in (("dos", "You must: "), ("donts", "Do not: ")):
+        if got := [s[len(mark):] for s in ss if s.startswith(mark)]:
+            put(key, got[:40], mark + got[0])
+
     for s in ss:
         # budget
         if m := re.search(MONEY + r"\s*(?:of|/|out of)\s*" + MONEY + r"\s*(\w+)?", s, re.I):
@@ -114,6 +126,9 @@ def extract(text):
         for key, words in (("min_payout", r"min(?:imum)?"), ("max_payout", r"max(?:imum)?")):
             if m := re.search(rf"\b{words}\b[^$.]{{0,25}}?" + MONEY + rf"|" + MONEY + rf"\s*{words}\b", s, re.I):
                 put(key, number(m[1] or m[3], m[2] or m[4]), s)
+        # a site's own lines give one amount for each platform
+        if m := re.fullmatch(r"(Minimum|Maximum) payout " + MONEY + r" on (\w+)", s):
+            payouts.setdefault("min_payouts" if m[1] == "Minimum" else "max_payouts", {}).setdefault(m[4], number(m[2], m[3]))
         # minimum views
         if m := (re.search(r"\b(?:min(?:imum)?|at least)\b\s*(?:of\s*)?:?\s*" + NUM + r"\s*views", s, re.I)
                  or re.search(NUM + r"\s*views?\s*min(?:imum)?\b", s, re.I)
@@ -168,13 +183,21 @@ def extract(text):
         if GAMBLING.search(s) and not NEGATION.search(s):
             put("gambling", True, s)
 
+    for key, value, words in late:  # only when nothing clearer was found
+        put(key, value, words)
+    for key, by in payouts.items():
+        if len(set(by.values())) > 1:
+            put(key, by, f[key[:-1]]["quote"])
+
     # words a caption must or must not use
     must, never = [], []
     for i, s in enumerate(ss):
-        said = re.findall(r"[\"“]([^\"”“]{2,60})[\"”]", s)
+        said = re.findall(r"[\"“]([^\"”“]{2,60})[\"”](?!\s*(?:section|heading|tab|column|part)\b)", s)
+        bare = re.sub(r"[\"“][^\"”“]*[\"”]", " ", s)  # a quoted heading such as "Sample Caption" is not about captions
+        under = any(re.fullmatch(r"(?:your |the )?captions?\W*", x, re.I) for x in ss[max(0, i - 4):i])
         if said and re.search(r"\b(say|use|mention|include|claim|write|call)\w*\b", s, re.I) and NEGATION.search(s):
             never += [(w.strip(" .,"), s) for w in said]
-        elif said and re.search(r"\bcaptions?\b", s, re.I):
+        elif said and (re.search(r"\bcaptions?\b", bare, re.I) or under and re.search(r"\b(must|include|use|say)\b", bare, re.I)):
             must += [(w.strip(" .,"), s) for w in said]
         elif re.fullmatch(r"use (?:this |the )?caption:?", s, re.I) and i + 1 < len(ss) and len(ss[i + 1]) <= 80:
             must.append((ss[i + 1], s + " / " + ss[i + 1]))
@@ -182,14 +205,22 @@ def extract(text):
         if got:
             put(key, list({w.lower(): w for w, _ in reversed(got)}.values())[::-1], got[0][1])
 
-    tags, where = [], {}
-    for s in ss:
+    tags, where, everywhere = [], {}, None
+    for i, s in enumerate(ss):
         if not NEGATION.search(s):
             here = re.findall(r"(?<!\w)[#@][A-Za-z]\w{1,40}", s)
             tags += [(t, s) for t in here]
             named = platforms_in(re.sub(r"[#@]\w+", "", s))
-            if named and re.search(r"\bonly\b|\bon\b", s, re.I):
-                where.update({t: named for t in here})
+            label = re.match(r"[\w /&,]{2,40}:\s*[#@]", s)  # "Instagram: @brand"
+            if here and re.fullmatch(r"\W*(?:[#@]\w+[\s,]*)+", s) and i and len(ss[i - 1]) < 30 and not re.search(r"[#@]", ss[i - 1]):
+                named = platforms_in(ss[i - 1])  # a platform's name on the line above
+                label = label or named
+            if named and here and (label or re.search(r"\bonly\b|\bon\b", s, re.I)):
+                where.update({t: sorted({*where.get(t, []), *named}) for t in here})
+            elif named and re.search(r"\btag", s, re.I) and re.search(r"\bonly\b", s, re.I):
+                everywhere = named  # "Tag the client only on Instagram"
+    if everywhere:
+        where = {**{t: everywhere for t, _ in tags}, **where}
     if where:
         put("tag_platforms", where, tags[0][1])
     if tags:

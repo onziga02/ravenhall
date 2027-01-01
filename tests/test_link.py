@@ -160,3 +160,30 @@ def test_not_for_me_wins():
     pipeline.decide(cid, "decline")
     link.page(ID, 200, JOINED)
     assert one("SELECT state FROM campaigns")["state"] == "declined" and not one("SELECT 1 x FROM jobs WHERE kind='read_joined'")
+
+
+DOCPAGE = """<html><head><style>x</style></head><body><p>Acme</p><table><tr><td><p>MAX PER CLIP</p><p>$300</p></td><td><p>MIN PAYOUT</p><p>$2.00 / IG &amp; TT</p><p>$4.00 / YT</p></td></tr></table>
+<table><tr><td><p>Tagging</p></td><td><p>Instagram: @acmepacks</p><p>No other platforms need tagging</p></td></tr></table>
+<p>Caption</p><p>Pick one of the samples. In the “Sample Caption” section.</p><p>Must include “Acme Packs”</p><p>Tag the client in your caption only on Instagram.</p><p>Instagram Reels</p><p>@acmepacks</p>
+<table><tr><td><p>✅  YOU MUST</p></td><td><p>❌  YOU WILL NOT GET PAID IF</p></td></tr><tr><td><p>Show the product in every clip</p></td><td><p>Saying Acme works with OtherBrand</p></td></tr>
+<tr><td><p>Tag the client</p></td><td><p>Promising prizes or free cash</p></td></tr></table><a href="https://www.google.com/url?q=https://drive.google.com/file/d/1BBBBBBBBBBBBB/view&sa=D">Footage</a></body></html>"""
+
+
+def test_rule_documents_keep_their_tables():
+    from ravenhall.rules import reader
+    from ravenhall.sources import docs
+    from ravenhall.studio import post
+    t = docs.text(DOCPAGE)
+    assert "https://drive.google.com/file/d/1BBBBBBBBBBBBB/view" in t
+    f, rules = reader.build("Platforms: TikTok, Instagram\nCaption must say “Acme Packs”\n" + t)
+    assert f["dos"] == ["Show the product in every clip", "Tag the client"]
+    assert f["donts"] == ["Saying Acme works with OtherBrand", "Promising prizes or free cash"]
+    assert f["caption_words"] == ["Acme Packs"] and f["tag_platforms"] == {"@acmepacks": ["Instagram"]}
+    assert f["max_payout"] == 300 and f["min_payout"] == 2
+    assert "@acmepacks" not in post.final("Hi", f, "TikTok") and "@acmepacks" in post.final("Hi", f, "Instagram")
+    assert [r["value"] for r in rules if r["label"] == "Never"] == f["donts"] and not [r for r in rules if r["key"] == "meaning" and r["blocking"]]
+
+
+def test_labels_next_to_values_are_split():
+    page = JOINED.replace("<p>Use caption</p>", '<div><span>Use caption</span><span>"Gym Daily"</span></div>')
+    assert "Source footageRequired" not in sites.joined(page)[2] and 'Use caption"' not in sites.joined(page)[2]

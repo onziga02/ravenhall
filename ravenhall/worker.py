@@ -28,6 +28,20 @@ def schedule():
         c.execute("DELETE FROM jobs WHERE state='done' AND finished_at < now()-interval '7 days'")
 
 
+READING = 2  # raise this when the rule-reading code improves, so joined campaigns are read again
+
+
+def reread():
+    with db.tx() as c:
+        old = c.execute("SELECT value v FROM settings WHERE key='reading'").fetchone()
+        if old and old["v"] == READING:
+            return
+        db.note(c, "reading", READING)
+        c.execute("UPDATE campaigns SET link_checked=NULL WHERE state IN ('joined','paused')")
+        for b in c.execute("SELECT max(b.id) id FROM briefs b JOIN campaigns c ON c.id=b.campaign_id WHERE c.state IN ('joined','paused') GROUP BY c.id").fetchall():
+            jobs.enqueue(c, "read_brief", {"brief_id": b["id"]}, dedupe=f"read:{b['id']}")
+
+
 def seen(lane):
     with db.tx() as c:
         c.execute("INSERT INTO settings VALUES(%s,to_jsonb(now())) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (f"{lane}_seen",))
@@ -36,6 +50,8 @@ def seen(lane):
 def main(lane):
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
     db.init()
+    if lane == "main":
+        reread()
     logging.info("RAVENHALL %s worker started", lane)
     while True:
         try:

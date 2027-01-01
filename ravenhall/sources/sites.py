@@ -96,6 +96,9 @@ def joined(html):
         p = urlsplit(a["href"])
         if p.scheme in ("http", "https") and not (p.hostname or "").endswith("contentrewards.com"):
             a.replace_with(f"\n{a['href']}\n")
+    for t in s.find_all("span"):  # labels and values sit side by side without a space
+        if t.next_sibling and not isinstance(t.next_sibling, str) or len(t.get_text(strip=True)) > 12:
+            t.insert_after("\n" if t.get_text(strip=True) in SECTIONS or t.get_text(strip=True) == "Use caption" else " ")
     title, body = text(str(s))
     out, section = [], None
     for l in body.splitlines():

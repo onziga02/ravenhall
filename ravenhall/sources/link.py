@@ -1,7 +1,7 @@
 """Works with the browser add-on, which reads joined campaign pages through the person's own sign-in."""
 from ..core import db, jobs
 from ..media import downloads
-from . import sites
+from . import docs, sites
 
 KEY = "contentrewards"
 
@@ -56,18 +56,30 @@ def page(ext, status, html):
     return False
 
 
+def read_doc(http, doc_id):
+    """A public Google Doc as text. The web version keeps its tables apart; the plain version is the fallback."""
+    at = f"https://docs.google.com/document/d/{doc_id}/export?format="
+    try:
+        page = downloads.small(http, at + "html", 15_000_000)
+        if "accounts.google.com" not in page[:3000] and len(text := docs.text(page)) > 40:
+            return text
+    except (jobs.GiveUp, ValueError):
+        pass
+    body = downloads.small(http, at + "txt")
+    if "<html" in body[:500].lower():
+        raise jobs.GiveUp("The link isn't open to everyone, or no longer exists.")
+    return body.replace("\ufeff", "").replace("\r", "").strip()
+
+
 def read_joined(campaign_id, text, http=None):
     """Adds the rule documents the page links to, then has everything read."""
     from .. import pipeline
     out = [text]
-    docs = [u for u in dict.fromkeys(downloads.URL.findall(text)) if downloads.kind(u) == "doc"][:5]
+    links = [u for u in dict.fromkeys(downloads.URL.findall(text)) if downloads.kind(u) == "doc"][:5]
     with http or downloads.client() as http:
-        for url in docs:
+        for url in links:
             try:
-                body = downloads.small(http, f"https://docs.google.com/document/d/{downloads.drive_id(url)}/export?format=txt")
-                if "<html" in body[:500].lower():
-                    raise jobs.GiveUp("The link isn't open to everyone, or no longer exists.")
-                out.append("Rules document\n" + body.replace("\ufeff", "").replace("\r", "").strip()[:60000])
+                out.append("Rules document\n" + read_doc(http, downloads.drive_id(url))[:60000])
             except jobs.GiveUp as e:
                 out.append(f"RAVENHALL could not open a rules document: {url}")
                 with db.tx() as c:
