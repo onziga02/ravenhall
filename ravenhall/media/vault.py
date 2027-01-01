@@ -69,13 +69,19 @@ def add(campaign_id, permission, inbox_name=None, upload=None):
     else:
         return None, "Choose a video first."
     with db.tx() as c:
-        new = c.execute("INSERT INTO footage(campaign_id,name,location,size,permission) VALUES(%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING RETURNING id",
-                        (campaign_id, name[:200], location, size, permission[:500])).fetchone()
-        if not new:
-            return None, "That video is already in this campaign."
-        db.log(c, "You", f"Added footage: {name}", campaign_id)
-        start(c, new["id"])
-    return new["id"], None
+        new = register(c, campaign_id, name, location, size, permission, "You")
+    return (new, None) if new else (None, "That video is already in this campaign.")
+
+
+def register(c, campaign_id, name, location, size, permission, actor):
+    """Records a stored video and starts work on it. Returns its id, or None when the campaign already has it."""
+    new = c.execute("INSERT INTO footage(campaign_id,name,location,size,permission) VALUES(%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING RETURNING id",
+                    (campaign_id, name[:200], location, size, permission[:500])).fetchone()
+    if not new:
+        return None
+    db.log(c, actor, f"Added footage: {name}", campaign_id)
+    start(c, new["id"])
+    return new["id"]
 
 
 def start(c, fid):
@@ -89,6 +95,9 @@ def on_failed(job, error):
     if fid := job["payload"].get("footage_id"):
         with db.tx() as c:
             c.execute("UPDATE footage SET state='failed', error=%s WHERE id=%s", (error[:500], fid))
+    if did := job["payload"].get("download_id"):
+        with db.tx() as c:
+            c.execute("UPDATE downloads SET state='failed', error=%s WHERE id=%s", (error[:500], did))
 
 
 def check(footage_id):

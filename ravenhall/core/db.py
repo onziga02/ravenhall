@@ -54,6 +54,12 @@ CREATE TABLE IF NOT EXISTS moments(
   start_s real NOT NULL, end_s real NOT NULL, title text NOT NULL, score int NOT NULL, reasons jsonb NOT NULL,
   body text NOT NULL, found_by text NOT NULL, state text NOT NULL DEFAULT 'suggested', preview boolean NOT NULL DEFAULT false,
   created_at timestamptz NOT NULL DEFAULT now());
+ALTER TABLE campaigns ADD COLUMN IF NOT EXISTS linked text NOT NULL DEFAULT '';
+ALTER TABLE campaigns ADD COLUMN IF NOT EXISTS link_checked timestamptz;
+CREATE TABLE IF NOT EXISTS downloads(
+  id bigserial PRIMARY KEY, campaign_id bigint NOT NULL REFERENCES campaigns ON DELETE CASCADE, url text NOT NULL,
+  name text, state text NOT NULL DEFAULT 'waiting', error text, done bigint NOT NULL DEFAULT 0, total bigint,
+  created_at timestamptz NOT NULL DEFAULT now(), UNIQUE(campaign_id, url));
 """
 
 DEFAULTS = {
@@ -65,6 +71,8 @@ DEFAULTS = {
     "scan_minutes": 60,
     "max_campaigns_per_scan": 25,
     "moments_per_video": 10,
+    "max_video_gb": 10,
+    "max_videos_per_campaign": 20,
 }
 
 SOURCES = [
@@ -111,6 +119,11 @@ def init():
 
 def settings(c) -> dict:
     return {**DEFAULTS, **{r["key"]: r["value"] for r in c.execute("SELECT * FROM settings")}}
+
+
+def note(c, key, value):
+    """Remembers something about the machine itself, such as when a part was last seen."""
+    c.execute("INSERT INTO settings VALUES(%s,%s) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (key, Jsonb(value)))
 
 
 def set_setting(c, key, value):

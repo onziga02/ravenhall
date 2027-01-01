@@ -6,14 +6,16 @@ from pathlib import Path
 from urllib.parse import quote, urlsplit
 
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from pydantic import BaseModel, Field
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from starlette.middleware.sessions import SessionMiddleware
 
 from .. import pipeline
 from ..core import config, db, jobs
-from ..media import moments, transcribe, vault
+from ..media import downloads, moments, transcribe, vault
 from ..rules.ai import spent_today
+from ..sources import link
 
 if len(config.DASHBOARD_PASSWORD) < 10 or len(config.SECRET_KEY) < 32:
     raise RuntimeError("Set DASHBOARD_PASSWORD (10+ characters) and SECRET_KEY (32+ characters) before starting.")
@@ -29,6 +31,7 @@ async def lifespan(_):
 app = FastAPI(title="RAVENHALL", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 T = Jinja2Templates(Path(__file__).parent / "templates")
 T.env.globals["STATES"] = pipeline.STATES
+T.env.globals["DSTATES"] = downloads.STATES
 T.env.globals["FSTATES"] = vault.STATES
 T.env.filters["clock"] = lambda s: f"{int(s) // 3600}:{int(s) % 3600 // 60:02}:{int(s) % 60:02}" if s >= 3600 else f"{int(s) // 60}:{int(s) % 60:02}"
 T.env.filters["gb"] = lambda n: f"{n / 1e9:.1f} GB" if n >= 1e9 else f"{max(n / 1e6, 0.1):.1f} MB"
@@ -38,6 +41,10 @@ fails: list[float] = []
 
 @app.middleware("http")
 async def guard(request: Request, call_next):
+    if request.url.path.startswith("/link/"):  # the browser add-on, which has its own key
+        if not hmac.compare_digest(request.headers.get("x-ravenhall-key", "").encode(), config.LINK_KEY.encode()):
+            return HTMLResponse("Wrong key.", 403)
+        return await call_next(request)
     if request.method not in ("GET", "HEAD"):
         origin = request.headers.get("origin") or request.headers.get("referer") or ""
         if urlsplit(origin).netloc != request.headers.get("host"):
@@ -70,6 +77,22 @@ def alive():
     with db.tx() as c:
         c.execute("SELECT 1")
     return {"ok": True}
+
+
+class LinkPage(BaseModel):
+    id: str = Field(pattern=r"^[0-9a-f]{8}-[0-9a-f-]{27}$")
+    status: int
+    html: str = Field(max_length=5_000_000)
+
+
+@app.get("/link/todo")
+def link_todo():
+    return {"ids": link.todo()}
+
+
+@app.post("/link/page")
+def link_page(p: LinkPage):
+    return {"stop": link.page(p.id, p.status, p.html)}
 
 
 @app.get("/login")
@@ -132,7 +155,8 @@ def campaign(request: Request, cid: int):
         history = c.execute("SELECT * FROM history WHERE campaign_id=%s ORDER BY id DESC LIMIT 50", (cid,)).fetchall()
         src = c.execute("SELECT name FROM sources WHERE key=%s", (row["source_key"],)).fetchone()
         videos = c.execute("SELECT * FROM footage WHERE campaign_id=%s ORDER BY id", (cid,)).fetchall()
-    return show(request, "campaign.html", videos=videos, inbox=vault.inbox() if row["state"] == "joined" else [], c=row, brief=brief, rules=rules, history=history, source=src["name"] if src else "Pasted by you")
+        gets = c.execute("SELECT * FROM downloads WHERE campaign_id=%s AND state<>'done' ORDER BY id", (cid,)).fetchall()
+    return show(request, "campaign.html", videos=videos, gets=gets, inbox=vault.inbox() if row["state"] == "joined" else [], c=row, brief=brief, rules=rules, history=history, source=src["name"] if src else "Pasted by you")
 
 
 @app.post("/campaigns/{cid}/rules")
@@ -148,6 +172,17 @@ def add_footage(cid: int, permission: str = Form(""), inbox: str = Form(""), vid
     upload = (video.filename, video.file, video.size or 0) if video and video.filename else None
     fid, err = vault.add(cid, permission, inbox or None, upload)
     return back(f"/campaigns/{cid}", err) if err else back(f"/footage/{fid}")
+
+
+@app.post("/downloads/{did}/retry")
+def retry_download(did: int):
+    with db.tx() as c:
+        d = c.execute("SELECT * FROM downloads WHERE id=%s", (did,)).fetchone()
+        if not d:
+            raise HTTPException(404)
+        if d["state"] == "failed":
+            downloads.start(c, did)
+    return back(f"/campaigns/{d['campaign_id']}")
 
 
 @app.get("/footage")
@@ -242,6 +277,8 @@ def health(request: Request):
                    failed=c.execute("SELECT * FROM jobs WHERE state='failed' ORDER BY id DESC LIMIT 20").fetchall(),
                    queue=c.execute("SELECT count(*) FILTER(WHERE state='queued') queued, count(*) FILTER(WHERE state='running') running, "
                                    "count(*) FILTER(WHERE state='done' AND finished_at>now()-interval '1 day') done FROM jobs").fetchone(),
+                   link=c.execute("SELECT (value#>>'{}')::timestamptz at, (value#>>'{}')::timestamptz > now()-interval '40 minutes' ok, "
+                                  "(SELECT value#>>'{}' FROM settings WHERE key='link_state') state FROM settings WHERE key='link_seen'").fetchone(),
                    spent=spent_today(c), ai=config.ai_available(),
                    worker=c.execute("SELECT (value#>>'{}')::timestamptz > now()-interval '3 minutes' ok FROM settings WHERE key='main_seen'").fetchone(),
                    media=c.execute("SELECT (value#>>'{}')::timestamptz > now()-interval '3 minutes' OR EXISTS(SELECT 1 FROM jobs WHERE lane='media' AND state='running' AND locked_at>now()-interval '3 minutes') ok FROM settings WHERE key='media_seen'").fetchone(),

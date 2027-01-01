@@ -14,6 +14,7 @@ PLATFORMS = {
 NEGATION = re.compile(r"\b(no|not|don'?t|do not|never|without|except|avoid|excluding|prohibited|banned|forbidden)\b", re.I)
 NUM = r"(\d[\d,]*(?:\.\d+)?)\s?([KkMm](?![A-Za-z]))?"
 MONEY = r"\$\s?" + NUM
+COUNTRY = r"USA?|UK|CA|AUS?|United States|United Kingdom|Canada|Australia|Tier\s?1|English"
 UNIT = r"(?:/|per)\s*(1\s?[Kk]\b|1,?000\b|thousand|100\s?[Kk]\b|100,?000\b|1\s?[Mm]\b|1,?000,?000\b|million)"
 RATE = re.compile(MONEY + r"(?:\s*(?:-|–|to)\s*" + MONEY + r")?\s*" + UNIT, re.I)
 GAMBLING = re.compile(r"\b(casinos?|gambl\w*|betting|sportsbook|wager\w*|slots|roobet|stake\.com|betr|duel\.com)\b", re.I)
@@ -133,7 +134,7 @@ def extract(text):
             if re.search(r"submi|post|upload|link", s, re.I):
                 put("submit_minutes", int(m[1]) * (60 if m[2].lower().startswith("h") else 1), s)
         # audience
-        if m := re.search(r"(\d{1,3})\s*%\+?[^.]{0,40}?\b(US|USA|UK|United States|United Kingdom|Canada|Australia|Tier\s?1|English)\b", s):
+        if m := re.search(r"(\d{1,3})\s*%\+?[^.]{0,40}?\b((?:{C})\b(?:(?:\s*[,/&]\s*|\s+(?:and|or)\s+)(?:and\s+|or\s+)?(?:{C})\b)*)".replace("{C}", COUNTRY), s):
             put("audience", f"At least {m[1]}% {m[2]}", s)
         # advertising label
         if re.search(r"#ad\b|#sponsored|paid partnership|\bdisclos\w+|sponsored label", s, re.I):

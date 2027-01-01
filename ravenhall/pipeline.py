@@ -7,7 +7,7 @@ from psycopg.types.json import Jsonb
 
 from .core import config, db, jobs
 from .judge.score import judge
-from .media import transcribe
+from .media import downloads, transcribe
 from .rules import ai, reader
 from .rules.extract import extract, sentences
 
@@ -34,7 +34,7 @@ def save_brief(source_key, external_id, title, body, url=None, actor="Scout"):
     with db.tx() as c:
         row = c.execute("INSERT INTO campaigns(source_key,external_id,url,title) VALUES(%s,%s,%s,%s) "
                         "ON CONFLICT(source_key,external_id) DO UPDATE SET url=excluded.url, title=excluded.title "
-                        "RETURNING id,extra,(xmax=0) AS new", (source_key, external_id, url, title[:200])).fetchone()
+                        "RETURNING id,concat_ws(E'\\n\\n',nullif(linked,''),nullif(extra,'')) extra,(xmax=0) AS new", (source_key, external_id, url, title[:200])).fetchone()
         cid = row["id"]
         last = c.execute("SELECT * FROM briefs WHERE campaign_id=%s ORDER BY version DESC LIMIT 1", (cid,)).fetchone()
         if row["new"]:
@@ -65,10 +65,24 @@ def add_private_rules(cid, text):
         row = c.execute("UPDATE campaigns SET extra=%s WHERE id=%s RETURNING id", (text, cid)).fetchone()
         if not row:
             return "That campaign no longer exists."
-        b = c.execute("INSERT INTO briefs(campaign_id,version,body,extra,fingerprint) SELECT campaign_id,version+1,body,%s,fingerprint "
-                      "FROM briefs WHERE campaign_id=%s ORDER BY version DESC LIMIT 1 RETURNING id", (text, cid)).fetchone()["id"]
         db.log(c, "You", "Added the rules shown after joining", cid)
-        jobs.enqueue(c, "read_brief", {"brief_id": b}, dedupe=f"read:{b}")
+        _read_again(c, cid)
+
+
+def set_linked_rules(c, cid, text):
+    """Saves the rules read from the joined page. Anything the person typed is kept next to them."""
+    if c.execute("UPDATE campaigns SET linked=%s WHERE id=%s AND linked<>%s RETURNING id", (text, cid, text)).fetchone():
+        db.log(c, "Scout", "Read the rules shown after joining", cid)
+        _read_again(c, cid)
+
+
+def _read_again(c, cid):
+    """A new version of the brief with the current private rules. Without a first version, the public page is still on its way."""
+    b = c.execute("INSERT INTO briefs(campaign_id,version,body,extra,fingerprint) SELECT b.campaign_id,version+1,body,"
+                  "concat_ws(E'\\n\\n',nullif(c.linked,''),nullif(c.extra,'')),fingerprint FROM briefs b JOIN campaigns c ON c.id=b.campaign_id "
+                  "WHERE c.id=%s ORDER BY version DESC LIMIT 1 RETURNING id", (cid,)).fetchone()
+    if b:
+        jobs.enqueue(c, "read_brief", {"brief_id": b["id"]}, dedupe=f"read:{b['id']}")
 
 
 def paste_brief(title, body, url=None, source_key="pasted"):
@@ -105,6 +119,7 @@ def read_brief(brief_id, client=None):
         db.log(c, "Rule reader", f"Read the brief and wrote {len(rules)} rules", b["campaign_id"])
         rejudge(c, b["campaign_id"])
         transcribe.answers_changed(c, b["campaign_id"])
+        downloads.collect(c, b["campaign_id"])
 
 
 def current_rules(c, cid):
@@ -160,6 +175,7 @@ def decide(cid, action):
                 return "Answer its open questions first." if row["state"] == "needs_answer" else "This campaign can't be joined now."
             c.execute("UPDATE campaigns SET state='joined', updated_at=now() WHERE id=%s", (cid,))
             db.log(c, "You", "Marked this campaign as joined", cid)
+            downloads.collect(c, cid)
         elif action == "decline":
             c.execute("UPDATE campaigns SET state='declined', updated_at=now() WHERE id=%s", (cid,))
             db.log(c, "You", "Declined this campaign", cid)

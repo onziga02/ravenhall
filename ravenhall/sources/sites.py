@@ -77,3 +77,34 @@ CLEAN = {"contentrewards": contentrewards}
 def readable(body):
     """False for a login wall or an empty shell."""
     return len(body) > 120 and "$" in body
+
+
+SECTIONS = ("Reference materials", "Source footage", "Brief", "Content requirements", "Creator requirements")
+
+
+def joined(html):
+    """Reads a Content Rewards page fetched while signed in: (title, 'joined' | 'open' | 'signed_out', the rules shown after joining).
+
+    Other people's names and the chat, which come after the rules, are left out."""
+    s = BeautifulSoup(html, "html.parser")
+    for t in s(["script", "style", "noscript", "template"]):
+        t.decompose()
+    words = {re.sub(r"\s+", " ", x).strip() for x in s.stripped_strings}
+    state = ("joined" if "Joined" in words and any(w.lower().startswith("submit clip") for w in words) and "Join Campaign" not in words
+             else "signed_out" if words & {"Sign in", "Log in"} else "open")
+    for a in s.find_all("a", href=True):
+        p = urlsplit(a["href"])
+        if p.scheme in ("http", "https") and not (p.hostname or "").endswith("contentrewards.com"):
+            a.replace_with(f"\n{a['href']}\n")
+    title, body = text(str(s))
+    out, section = [], None
+    for l in body.splitlines():
+        if re.match(r"(Top clippers|Similar live campaigns|Leaderboard|Chat)\b", l):
+            if section:
+                break
+            continue
+        head = next((x for x in SECTIONS if re.fullmatch(rf"{x}\s*(Required|Optional)?\s*\d*", l)), None)
+        section = head or section
+        if section:
+            out.append(f"Source footage: {l}" if section == "Source footage" and l.startswith("http") else l)
+    return title, state, "\n".join(out)[:30000] if state == "joined" else ""

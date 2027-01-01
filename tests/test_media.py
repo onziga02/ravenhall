@@ -77,11 +77,13 @@ def answer_all(cid):
 
 
 def test_whole_path(place, cid):
+    with db.tx() as c:
+        rid = c.execute("UPDATE rules SET key='length' WHERE blocking RETURNING id").fetchone()["id"]
     fid, err = vault.add(cid, "Drive link in the brief", inbox_name="talk.mp4")
     assert err is None
     work()
-    assert one("SELECT state FROM footage")["state"] == "blocked"  # the rules have an open question
-    answer_all(cid)
+    assert one("SELECT state FROM footage")["state"] == "blocked"  # an open question about length holds the finder up
+    assert pipeline.answer_rule(rid, "10 to 20") is None
     work()
     f = one("SELECT * FROM footage")
     assert f["state"] == "ready" and f["language"] == "en" and f["found_by"] == "basic finder"

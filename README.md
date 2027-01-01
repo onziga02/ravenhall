@@ -17,10 +17,24 @@ It doesn't edit finished clips, join campaigns or post anything yet.
 
 To stop it, use **Stop everything** on the Health page, or quit Docker Desktop. Your data is kept.
 
-## Find moments in a video
+## Connect your browser (once)
+
+RAVENHALL reads the campaigns you join through a small add-on in your own browser. The add-on only reads campaign pages on Content Rewards. It never sees your password, and it never joins, posts or submits anything.
+
+1. Run `start.bat` once, so the add-on gets its key.
+2. In Chrome, open `chrome://extensions`. In Edge, open `edge://extensions`.
+3. Turn on **Developer mode**.
+4. Click **Load unpacked** and choose the `extension` folder inside this folder.
+5. Sign in to Content Rewards in that same browser.
+
+After that, join a campaign on Content Rewards and leave the page open for a few seconds. RAVENHALL notices, reads the rules and any public Google Doc, downloads the footage from Dropbox or Google Drive, and suggests moments. It rechecks joined campaigns every hour while the browser is open.
+
+YouTube links are not downloaded, because YouTube doesn't allow it. Ask the campaign for the file instead.
+
+## Add a video yourself
 
 1. Join a campaign on its own site, press **I have joined it**, and answer its open questions.
-2. Download the campaign's footage. Put it in the `footage` folder, or upload it on the campaign's page.
+2. Put the campaign's footage in the `footage` folder, or upload it on the campaign's page.
 3. Choose the video on the campaign's page, and say where the campaign gave it to you.
 4. Review the suggestions under **Footage**.
 
@@ -32,7 +46,7 @@ Without a Claude API key, RAVENHALL reads only hard facts (pay, platforms, lengt
 
 ## How it behaves
 
-- It reads public pages only, follows each site's robots.txt, and waits 4 seconds between requests. If a site refuses, that source switches off.
+- Its own scans read public pages only, follow each site's robots.txt, and wait 4 seconds between requests. If a site refuses, that source switches off. If Content Rewards refuses the add-on, it waits a day.
 - It never reads Vyro, whose terms ban scraping. Paste its briefs instead.
 - A rule counts as clear only if its words appear in the brief. Anything else becomes a question.
 - Gambling campaigns are skipped unless you allow them.

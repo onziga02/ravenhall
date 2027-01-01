@@ -74,10 +74,10 @@ def save(fid, words, language):
 
 
 def queue_find(c, fid):
-    """Looks for moments only when every rule question has an answer."""
+    """Looks for moments. Only an open question about length holds this up; the others matter later, for the finished clip."""
     from ..pipeline import current_rules
     f = vault.get(c, fid)
-    if any(r["blocking"] for r in current_rules(c, f["campaign_id"])):
+    if any(r["blocking"] and r["key"] == "length" for r in current_rules(c, f["campaign_id"])):
         c.execute("UPDATE footage SET state='blocked' WHERE id=%s", (fid,))
         return
     c.execute("UPDATE footage SET state='finding', error=NULL WHERE id=%s", (fid,))
