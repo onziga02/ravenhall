@@ -1,6 +1,6 @@
 # RAVENHALL
 
-**Status:** version 2, rebuilt around paid campaigns. Waiting for your approval. Nothing has been built yet.
+**Status:** version 2, rebuilt around paid campaigns. Approved on 1 January 2027. Layer 1 is built.
 
 ## What it is
 
@@ -94,8 +94,7 @@ The niche channels and cinematic films from the first plan are parked, not delet
 
 ## Not confirmed yet
 
-- Vyro's full terms. They did not load for me, so I don't know its rules on automation.
-- Whether each site allows automated scanning. Content Rewards' terms, as I read them, don't mention it. We check each site before connecting it.
+- Whether other campaign sites allow automated scanning. Content Rewards' terms don't mention it. Vyro's terms ban scraping, so its briefs are pasted in by hand. We check each new site before connecting it.
 - Which payout methods work for you in the UAE. Your Whop balance page will show them.
 
 ## What I need from you

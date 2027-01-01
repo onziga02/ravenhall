@@ -29,7 +29,7 @@ def rule(key, label, value, by="code", quote=None, question=None, blocking=False
                 status="unclear" if question else "clear", question=question, blocking=blocking and bool(question), before=before)
 
 
-def build(brief, ai=None, submit_minutes=None):
+def build(brief, ai=None, submit_minutes=None, has_private=False):
     """Returns (facts, rules). `ai` is an AIReading or None when no AI key is set."""
     found = extract(brief)
     facts = {k: v["value"] for k, v in found.items() if v["sure"]}
@@ -55,6 +55,8 @@ def build(brief, ai=None, submit_minutes=None):
     if "rates" in facts:
         rules.append(rule("rates", "Pay per 1,000 views", ", ".join(
             (f"{p} " if p != "any" else "") + money(v) for p, v in facts["rates"].items()), quote=q("rates")))
+    elif "pool" in facts:
+        rules.append(rule("pool", "Pay", f"A share of a {money(facts['pool'])} prize pool", quote=q("pool")))
     else:
         rules.append(rule("rates", "Pay per 1,000 views", "Not found", blocking=True, before="join",
                           question="What does it pay per 1,000 views, in US dollars?"))
@@ -80,6 +82,7 @@ def build(brief, ai=None, submit_minutes=None):
     for key, label, show in (
             ("min_payout", "Minimum payout", money), ("max_payout", "Maximum payout per clip", money),
             ("min_views", "Minimum views", lambda v: f"{v:,}"), ("audience", "Audience", str),
+            ("paid_countries", "Pays for viewers in", str),
             ("tags", "Tags", ", ".join)):
         if key in facts:
             rules.append(rule(key, label, show(facts[key]), quote=q(key)))
@@ -92,6 +95,10 @@ def build(brief, ai=None, submit_minutes=None):
 
     # paid clips are advertising, so the label is always required even when a brief forgets it
     rules.append(rule("disclosure", "Ad label", facts.get("disclosure", "Label the post as an ad (RAVENHALL rule)"), quote=q("disclosure")))
+
+    if "hidden_rules" in facts and not has_private:
+        rules.append(rule("hidden_rules", "Hidden rules", "The site shows some rules only after you join", by="person", quote=q("hidden_rules"),
+                          blocking=True, question="Join, then paste those rules into the box above. If there were none, write 'none'."))
 
     if ai:
         facts["topic"] = ai.topic

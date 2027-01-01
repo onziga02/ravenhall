@@ -2,7 +2,7 @@
 
 Finds paid clipping campaigns, turns their rules into checklists, and scores which are worth doing. See [the plan](docs/RAVENHALL.md) and [the architecture](docs/ARCHITECTURE.md).
 
-**Built so far: Layer 1, the campaign desk.** It doesn't make clips, join campaigns or post anything.
+**Built so far: Layer 1, the campaign desk.** It doesn't make clips, join campaigns or post anything. Content Rewards is read automatically.
 
 ## Start it on Windows
 
@@ -20,7 +20,7 @@ Without a Claude API key, RAVENHALL reads only hard facts (pay, platforms, lengt
 ## How it behaves
 
 - It reads public pages only, follows each site's robots.txt, and waits 4 seconds between requests. If a site refuses, that source switches off.
-- Vyro is off until its terms have been checked. Paste its briefs instead.
+- It never reads Vyro, whose terms ban scraping. Paste its briefs instead.
 - A rule counts as clear only if its words appear in the brief. Anything else becomes a question.
 - Gambling campaigns are skipped unless you allow them.
 

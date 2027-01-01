@@ -51,6 +51,10 @@ def judge(facts, settings, source_key="", open_questions=0):
             add(min(pay / 10, 1) * 35, 35, f"About ${pay:,.2f} per clip at {views:,} views" + (f", after the {fee:.0%} fee" if fee else ""))
         else:
             add(0, 35, f"A clip with {views:,} views would earn nothing, because it is under the campaign's minimum")
+    elif facts.get("pool"):
+        share = facts["pool"] / max(facts.get("clippers") or 1, 1) * (1 - fee)
+        known = bool(facts.get("clippers"))
+        add(min(share / 100, 1) * 35 if known else 8, 35, f"A ${facts['pool']:,.0f} prize pool" + (f", about ${share:,.0f} for each of its {facts['clippers']:,} clippers" if known else ""))
     else:
         add(0, 35, "The pay rate is unknown")
 
@@ -59,6 +63,8 @@ def judge(facts, settings, source_key="", open_questions=0):
     if left is not None:
         share = f" ({left / total:.0%} of the budget)" if total else ""
         add(min(left / 5000, 1) * 25, 25, f"${left:,.0f} left{share}")
+    elif facts.get("pool"):
+        add(12, 25, "The pool is shared out when the campaign ends")
     else:
         add(8, 25, "The money left is unknown")
 
@@ -80,7 +86,10 @@ def judge(facts, settings, source_key="", open_questions=0):
     if facts.get("audience"):
         score -= 10
         why.append(dict(points=-10, text=f"It wants a specific audience: {facts['audience']}"))
+    if facts.get("paid_countries"):
+        score -= 15
+        why.append(dict(points=-15, text=f"It pays only for viewers in {facts['paid_countries']}"))
     score = max(score, 0)
     # a clip that would pay nothing is never worth taking, however good the rest looks
-    verdict = "maybe" if not facts.get("rates") else "skip" if not pay or score < 35 else "take" if score >= 60 else "maybe"
+    verdict = ("skip" if score < 35 else "maybe") if facts.get("pool") and not facts.get("rates") else "maybe" if not facts.get("rates") else "skip" if not pay or score < 35 else "take" if score >= 60 else "maybe"
     return dict(score=score, verdict=verdict, reasons=why, pay=pay)

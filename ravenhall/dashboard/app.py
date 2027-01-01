@@ -196,6 +196,8 @@ def source(key: str, action: str):
         s = c.execute("SELECT * FROM sources WHERE key=%s", (key,)).fetchone()
         if not s:
             raise HTTPException(404)
+        if not s["can_scan"]:
+            return back("/health", s["note"])
         if action == "scan":
             if not s["enabled"]:
                 return back("/health", "Turn the source on first.")

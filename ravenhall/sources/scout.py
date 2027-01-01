@@ -51,6 +51,9 @@ def scan_source(key):
         # campaigns you care about are rechecked even when they drop off the list
         mine = c.execute("SELECT external_id,url FROM campaigns WHERE source_key=%s AND state IN "
                          "('joined','paused','waiting','needs_answer') AND url IS NOT NULL", (key,)).fetchall()
+        # then campaigns never seen before, then the ones read longest ago
+        seen = {r["external_id"]: r["updated_at"] for r in c.execute("SELECT external_id,updated_at FROM campaigns WHERE source_key=%s", (key,))}
+        found.sort(key=lambda f: (f[0] in seen, seen.get(f[0]) or 0))
         todo = {**{r["external_id"]: r["url"] for r in mine}, **dict(found[:cfg["max_campaigns_per_scan"]])}
         for ext, url in todo.items():
             jobs.enqueue(c, "fetch_campaign", {"key": key, "external_id": ext, "url": url}, dedupe=f"fetch:{key}:{ext}")
@@ -71,6 +74,7 @@ def fetch_campaign(key, external_id, url):
                 db.log(c, "Scout", "The campaign page is gone", row["id"])
                 pipeline.rejudge(c, row["id"])
         return
+    body = sites.CLEAN.get(key, str)(body)
     if not sites.readable(body):
         raise jobs.GiveUp("This campaign only shows its details after login. Paste its brief if you want it.")
     pipeline.save_brief(key, external_id, title or "Untitled campaign", body, url)

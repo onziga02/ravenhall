@@ -6,7 +6,6 @@ from bs4 import BeautifulSoup
 
 PATHS = {
     "contentrewards": re.compile(r"^/c/campaigns/([0-9a-f]{8}-[0-9a-f-]{27})/?$"),
-    "vyro": re.compile(r"^/campaigns/([\w-]+)/?$"),
 }
 
 
@@ -34,6 +33,45 @@ def text(html):
     s.smooth()
     lines = (re.sub(r"\s+", " ", l).strip() for l in s.get_text("\n").splitlines())
     return title.strip()[:200], "\n".join(l for l in lines if l)
+
+
+PLATFORM = r"TikTok|Instagram|YouTube|Facebook|X"
+
+
+def contentrewards(body):
+    """Turns the page's loose labels into plain sentences, and cuts off the adverts for other campaigns."""
+    body = re.sub(r"[\u2066-\u2069]", "", body)
+    body = re.split(r"\nSimilar live campaigns\b", body)[0]
+    lines = [l for l in body.splitlines() if l not in ("Skip to content", "Show more", "Join Campaign", "Hidden until you join", "Join to see views")
+             and not re.match(r"Rank\d|Join to (?:unlock|see)", l)]
+    out, platform, i = [], "", 0
+    while i < len(lines):
+        l, rest = lines[i], lines[i + 1:i + 4]
+        if re.fullmatch(PLATFORM, l) and rest[:1] == ["Per 1K views"]:
+            platform = l
+        elif l == "Per 1K views" and platform:
+            up_to = rest[:1] == ["Up to"]
+            out.append(f"{platform}: {'up to ' if up_to else ''}{rest[1 if up_to else 0]} per 1K views")
+            i += 2 if up_to else 1
+        elif l in ("Min payout", "Max payout") and rest:
+            out.append(f"{'Minimum' if l[:3] == 'Min' else 'Maximum'} payout {rest[0]}" + (f" on {platform}" if platform else ""))
+            i += 1
+        elif l == "Budget" and rest and (m := re.fullmatch(r"(\$[\d.,KkMm]+) ?/ ?(\$[\d.,KkMm]+)", rest[0])):
+            out.append(f"{m[1]} of {m[2]} spent")
+            i += 1
+        elif re.fullmatch(r"[\d,.]+[Kk]?", l) and rest and re.search(r"^CPM$|pool$|^Per post$|^Retainer$", rest[0]):
+            out.append(f"{l} clippers")
+        elif m := re.match(r"(Reference materials|(?:Content|Creator) requirements)(\d+) ", l + " "):
+            out.append(f"{m[1]}: {m[2]}, visible once you join")
+        elif l != "Visible once you join":
+            if re.search(r"(?:/1K|Not paid)$", l):  # a row of the country table, run together
+                l = re.sub(r"(?<=[a-z])(?=\$|Not paid|[A-Z])|(?<=[A-Z]{2})(?=[A-Z][a-z])", ": ", l)
+            out.append(l)
+        i += 1
+    return "\n".join(out)
+
+
+CLEAN = {"contentrewards": contentrewards}
 
 
 def readable(body):

@@ -10,7 +10,7 @@ from . import config
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS sources(
   key text PRIMARY KEY, name text NOT NULL, list_url text NOT NULL,
-  enabled boolean NOT NULL, note text NOT NULL DEFAULT '',
+  enabled boolean NOT NULL, can_scan boolean NOT NULL, note text NOT NULL DEFAULT '',
   health text NOT NULL DEFAULT 'not checked', last_error text, last_scan timestamptz);
 CREATE TABLE IF NOT EXISTS campaigns(
   id bigserial PRIMARY KEY, source_key text NOT NULL, external_id text NOT NULL,
@@ -53,10 +53,10 @@ DEFAULTS = {
 }
 
 SOURCES = [
-    ("contentrewards", "Content Rewards", "https://contentrewards.com/c/discover/clipping", True,
+    ("contentrewards", "Content Rewards", "https://contentrewards.com/c/discover/clipping", True, True,
      "Public campaign pages only."),
-    ("vyro", "Vyro", "https://vyro.com/campaigns", False,
-     "Off until its terms on automated reading have been checked. Paste its briefs instead."),
+    ("vyro", "Vyro", "https://vyro.com/campaigns", False, False,
+     "Vyro's terms ban automated collection, so RAVENHALL never reads it. Paste its briefs instead."),
 ]
 
 _pool: ConnectionPool | None = None
@@ -90,7 +90,7 @@ def init():
         for k, v in DEFAULTS.items():
             c.execute("INSERT INTO settings VALUES(%s,%s) ON CONFLICT DO NOTHING", (k, Jsonb(v)))
         for s in SOURCES:
-            c.execute("INSERT INTO sources(key,name,list_url,enabled,note) VALUES(%s,%s,%s,%s,%s) "
+            c.execute("INSERT INTO sources(key,name,list_url,enabled,can_scan,note) VALUES(%s,%s,%s,%s,%s,%s) "
                       "ON CONFLICT DO NOTHING", s)
 
 

@@ -1,6 +1,6 @@
 # RAVENHALL architecture
 
-**Status:** design for your approval. Nothing has been built yet. It follows version 2 of [the plan](RAVENHALL.md), built around paid campaigns.
+**Status:** approved on 1 January 2027. Layer 1 is built. It follows version 2 of [the plan](RAVENHALL.md), built around paid campaigns.
 
 ![System diagram](architecture-diagram.png)
 
@@ -152,6 +152,6 @@ ravenhall/
 
 ## Still to settle
 
-- **How each campaign site is read.** We check each site's terms before connecting it. Until then, pasted briefs work for any site, so Layer 1 isn't blocked. I have not been able to read Vyro's terms.
+- **How each campaign site is read.** We check each site's terms before connecting it. Content Rewards' terms don't mention scraping, so its public pages are read automatically. Vyro's terms ban scraping, so its briefs are pasted in by hand.
 - **Server size and monthly cost.** I'd measure these on real footage in Layer 2 instead of guessing now.
 - **Automatic view counts.** These depend on what each platform's official connection allows. Manual entry is the fallback.

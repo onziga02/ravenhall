@@ -68,6 +68,8 @@ def extract(text):
             for n in names or ["any"]:
                 rates.setdefault(n, round(low, 4))
             quote = quote or s
+    if len(rates) > 1:
+        rates.pop("any", None)  # a headline rate adds nothing once each platform has its own
     if rates:
         put("rates", rates, quote)
 
@@ -139,12 +141,21 @@ def extract(text):
         # where the source video is
         if re.search(r"\b(footage|source (?:video|clip|file)s?|raw (?:video|clip|file)s?|content folder)\b", s, re.I) and (m := re.search(r"https?://\S+", s)):
             put("footage", m[0].rstrip(".,)"), s)
+        # details the site holds back
+        if re.search(r"requirements?:? \d+, visible once you join", s, re.I):
+            put("hidden_rules", True, s)
+        # prize pools pay a share, not a rate
+        if m := re.search(MONEY + r"\s*(?:prize\s+)?pool\b", s, re.I):
+            put("pool", number(m[1], m[2]), s)
+        # countries that earn
+        if m := re.fullmatch(r"(?:[\w ,]+: )?([A-Z][\w ,.&]+?): \$[\d.]+/1K", s):
+            put("paid_countries", m[1], s)
         # status
-        if re.search(r"not accepting|submissions? closed|campaign (?:has )?(?:ended|closed)|^(?:status:?\s*)?(?:ended|closed|completed)$", s, re.I):
+        if re.search(r"not accepting|submissions? closed|campaign (?:has )?(?:ended|closed)|^(?:status:?\s*)?(?:ended|closed|completed)\.?$", s, re.I):
             put("open", False, s)
-        elif re.search(r"^(?:status:?\s*)?paused$|campaign (?:is )?(?:currently )?paused|\bstatus:?\s*paused", s, re.I):
+        elif re.search(r"^(?:status:?\s*)?paused\.?$|campaign (?:is )?(?:currently )?paused|\bstatus:?\s*paused", s, re.I):
             put("open", False, s)
-        elif re.search(r"^(?:status:?\s*)?(?:accepting clips|active|open)$|\baccepting clips\b", s, re.I):
+        elif re.search(r"^(?:status:?\s*)?(?:accepting clips|active|open)\.?$|\baccepting clips\b", s, re.I):
             put("open", True, s)
         # clipper count
         if m := re.search(r"\b(\d[\d,.]*)\s?([Kk])?\s+(?:clippers|creators|participants|members)\b", s, re.I):

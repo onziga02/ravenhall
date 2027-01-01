@@ -8,7 +8,7 @@ from psycopg.types.json import Jsonb
 from .core import config, db, jobs
 from .judge.score import judge
 from .rules import ai, reader
-from .rules.extract import extract
+from .rules.extract import extract, sentences
 
 STATES = {
     "found": "Reading", "needs_answer": "Needs an answer", "waiting": "Waiting for you", "joined": "Joined",
@@ -16,17 +16,14 @@ STATES = {
 }
 SUBMIT_MINUTES = {"contentrewards": 30}  # from the site's own FAQ
 LIVE = ("open", "budget_left", "clippers")  # facts that change all the time without the rules changing
-VOLATILE = re.compile(r"\bago\b|\b(spent|remaining|left|used|submissions?|clippers|creators|participants|members|joined|launched|today|yesterday)\b"
-                      r"|^(status:?\s*)?(paused|active|open|ended|closed|accepting clips|not accepting clips)$|^[\s$\d.,/%KkMm]+$", re.I)
+VOLATILE = re.compile(r"\$[\d.,]+[KkMm]?\s*(of|/)\s*\$[\d.,]+[KkMm]?.{0,8}\b(spent|used|left|remaining)\b|^launched\b.*\b(ago|today|yesterday)$"
+                      r"|^[\d.,]+[KkMm]?\s+(clippers|creators|participants|members|submissions)\b|still up for grabs|^[\s$\d.,/%KkMm]+$"
+                      r"|^(status:?\s*)?(paused|active|open|ended|closed|(not )?accepting clips)\.?$", re.I)
 
 
 def fingerprint(body):
     """Identifies the rules in a brief. Counters such as money spent do not change it."""
-    lines = []
-    for l in (x.strip() for x in body.splitlines()):
-        # a line that only reports a counter is ignored, but a longer sentence is always kept
-        if l and not (VOLATILE.search(l) and len(l) < 60):
-            lines.append(l)
+    lines = [s for s in sentences(body) if not (VOLATILE.search(s) and len(s) < 90)]
     return hashlib.sha256("\n".join(lines).encode()).hexdigest()
 
 
@@ -87,7 +84,7 @@ def read_brief(brief_id, client=None):
             return  # a newer version is already queued
     full = b["body"] + ("\n\n" + b["extra"] if b["extra"] else "")
     reading = ai.read(full, client) if client or config.ai_available() else None
-    facts, rules = reader.build(full, reading, SUBMIT_MINUTES.get(b["source_key"]))
+    facts, rules = reader.build(full, reading, SUBMIT_MINUTES.get(b["source_key"]), bool(b["extra"]))
     with db.tx() as c:
         c.execute("SELECT 1 FROM campaigns WHERE id=%s FOR UPDATE", (b["campaign_id"],))
         # keep earlier answers only when the question and the words behind it are the same
