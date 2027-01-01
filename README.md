@@ -7,6 +7,7 @@ Finds paid clipping campaigns, turns their rules into checklists, and scores whi
 - **Layer 2, the clip finder:** turns a campaign's video into text, suggests the best moments, and lets you approve or reject them.
 - **Layer 3, the editor and checker:** turns the strongest moments into vertical clips with captions and an ad label, writes the post caption, and tests each clip against the campaign's rules.
 - **Layer 4, the publish desk:** plans when to post each approved clip, prepares the caption and steps for each platform, and counts down to the campaign's submission deadline.
+- **Layer 5, the accountant:** tracks views, the campaign's decisions, payouts and costs, and shows your profit.
 
 It doesn't join campaigns, post or submit for you. You do those three steps.
 
@@ -60,6 +61,19 @@ Approving a clip adds it to **Post**, once for each platform its campaign allows
 3. Paste the post's link, submit it on the campaign, then press **I submitted it**.
 
 The browser add-on shows a reminder when a clip is ready, and again at about 20 and 7 minutes before the deadline. Keep your browser open for these. Clips from a paused or closed campaign are held back. Press **Testing only** on a campaign to keep its clips out of the queue for good.
+
+## Keep the books
+
+Open **Money** every few days.
+
+1. Type in each post's views. TikTok, Instagram and Facebook views are always typed by hand.
+2. On each post, choose **Approved** or **Rejected** when the campaign decides.
+3. Record each payout when it arrives.
+4. Enter the total the site says it has paid you. RAVENHALL shows any difference from your records.
+
+Estimated, approved and paid money are kept apart, and profit counts only payouts you recorded. Estimates use the pay terms saved when you submitted the post, less the site's fee. Prize pools have no estimate, because the share isn't known until the pool ends.
+
+To fill in YouTube views automatically, put a YouTube Data API key after `YOUTUBE_API_KEY=` in `.env` (add the line if it's missing) and run `start.bat` again. It checks every 6 hours.
 
 ## Turn on AI reading
 

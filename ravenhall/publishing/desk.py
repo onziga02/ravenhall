@@ -6,7 +6,10 @@ from datetime import datetime, time, timedelta, timezone
 from urllib.parse import parse_qs, urlsplit
 from zoneinfo import ZoneInfo
 
+from psycopg.types.json import Jsonb
+
 from ..core import db, jobs
+from ..money import books
 from ..studio import post
 
 PLACES = {
@@ -23,7 +26,7 @@ LINKS = {
     "Facebook": (r"(www\.|m\.|web\.)?facebook\.com", r"/(reel/\d+|share/[rv]/\w+|watch/?|[\w.]+/videos/[\w./-]*\d+)", r"fb\.watch", r"/[\w-]+"),
     "X": (r"(www\.)?(x|twitter)\.com", r"/\w+/status/\d+"),
 }
-ALL = ("SELECT p.*, k.caption, k.version, k.seconds, k.state kstate, m.title, c.id cid, c.title campaign, c.url curl, c.state cstate, c.no_post, c.facts, c.updated_at checked, "
+ALL = ("SELECT p.*, k.caption, k.version, k.seconds, k.state kstate, m.title, c.id cid, c.title campaign, c.url curl, c.source_key, c.state cstate, c.no_post, c.facts, c.updated_at checked, "
        "(c.state='joined' AND NOT c.no_post AND k.state='approved') AS live FROM posts p JOIN clips k ON k.id=p.clip_id JOIN moments m ON m.id=k.moment_id "
        "JOIN footage f ON f.id=m.footage_id JOIN campaigns c ON c.id=f.campaign_id ")
 
@@ -195,7 +198,8 @@ def submitted(pid, url=""):
         link, err = _link(c, r, url)
         if err or not link:
             return err or "Paste the post's link first."
-        c.execute("UPDATE posts SET state='submitted', submitted_at=now(), url=%s WHERE id=%s", (link, pid))
+        c.execute("UPDATE posts SET state='submitted', submitted_at=now(), url=%s, terms=%s WHERE id=%s",
+                  (link, Jsonb(books.terms(r["facts"], r["platform"], r["source_key"])), pid))
         late = f", {round((now() - r['deadline']).total_seconds() / 60)} minutes late" if r["late"] else ""
         db.log(c, "You", f"Submitted the {r['platform']} link{late}: {r['title']}", r["cid"])
 
@@ -207,6 +211,8 @@ def undo(pid):
         if not r or r["state"] not in ("posted", "submitted"):
             return "There is nothing to undo."
         if r["state"] == "submitted":
+            if r["review"] != "waiting" or c.execute("SELECT 1 FROM money WHERE post_id=%s", (pid,)).fetchone():
+                return "This post has a decision or a payout on record. Remove those first."
             c.execute("UPDATE posts SET state='posted', submitted_at=NULL WHERE id=%s", (pid,))
         else:
             c.execute("UPDATE posts SET state='queued', posted_at=NULL, url=NULL, final_text=NULL WHERE id=%s", (pid,))

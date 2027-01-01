@@ -1,6 +1,7 @@
 """The dashboard. Every page needs a login, and every change must come from the dashboard itself."""
 import hmac
 import time
+from datetime import date
 from zoneinfo import available_timezones
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -8,8 +9,9 @@ from urllib.parse import quote, urlsplit
 
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from pydantic import BaseModel, Field
-from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
+from starlette.concurrency import run_in_threadpool
 from starlette.middleware.sessions import SessionMiddleware
 
 from .. import pipeline
@@ -17,6 +19,7 @@ from ..core import config, db, jobs
 from ..media import downloads, moments, transcribe, vault
 from ..rules.ai import spent_today
 from ..sources import link
+from ..money import books
 from ..publishing import desk
 from ..studio import clips, post
 
@@ -34,6 +37,8 @@ async def lifespan(_):
 app = FastAPI(title="RAVENHALL", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 T = Jinja2Templates(Path(__file__).parent / "templates")
 T.env.globals["STATES"] = pipeline.STATES
+T.env.filters["usd"] = lambda v: ("-" if v < 0 else "") + f"${abs(v):,.2f}"
+T.env.globals["KINDS"] = books.KINDS
 T.env.globals["KSTATES"] = clips.STATES
 T.env.globals["DSTATES"] = downloads.STATES
 T.env.globals["FSTATES"] = vault.STATES
@@ -143,9 +148,9 @@ def today(request: Request):
         join = c.execute("SELECT * FROM campaigns WHERE state='waiting' ORDER BY score DESC LIMIT 20").fetchall()
         counts = {r["state"]: r["n"] for r in c.execute("SELECT state,count(*) n FROM campaigns GROUP BY state")}
         review = c.execute(REVIEW + "HAVING count(*) FILTER(WHERE m.state='suggested')>0 ORDER BY f.id DESC LIMIT 20").fetchall()
-        post_desk = desk.board(c)
+        post_desk, stale = desk.board(c), books.stale(c)
         made = c.execute(clips.ONE + "WHERE k.state IN ('passed','yours','questions','blocked','failed') ORDER BY k.state='passed' DESC, k.state='yours' DESC, k.id DESC LIMIT 20").fetchall()
-    return show(request, "today.html", desk=post_desk, made=made, review=review, ask=ask, join=join, counts=counts)
+    return show(request, "today.html", stale=stale, desk=post_desk, made=made, review=review, ask=ask, join=join, counts=counts)
 
 
 @app.get("/campaigns")
@@ -251,6 +256,49 @@ def moment_video(mid: int):
     return FileResponse(p, media_type="video/mp4")
 
 
+@app.get("/money")
+def money(request: Request):
+    with db.tx() as c:
+        b = books.books(c)
+        camps = c.execute("SELECT id,title FROM campaigns WHERE state IN ('joined','paused') OR id IN (SELECT campaign_id FROM money) ORDER BY title").fetchall()
+    return show(request, "money.html", b=b, camps=camps, today=date.today())
+
+
+@app.get("/money.csv")
+def money_csv():
+    with db.tx() as c:
+        text = books.sheet(c)
+    return Response("\ufeff" + text, media_type="text/csv", headers={"Content-Disposition": "attachment; filename=ravenhall-money.csv"})
+
+
+@app.post("/money/views")
+async def money_views(request: Request):
+    form = {int(k[2:]): str(v) for k, v in (await request.form()).items() if k.startswith("v-") and k[2:].isdigit()}
+    saved, err = await run_in_threadpool(books.set_many, form)
+    return back("/money", err or f"Saved views for {saved} post{'' if saved == 1 else 's'}.")
+
+
+@app.post("/money/add")
+def money_add(kind: str = Form(""), amount: str = Form(""), campaign: str = Form(""), post: str = Form(""), on: str = Form(""), note: str = Form("")):
+    try:
+        day = date.fromisoformat(on) if on else None
+    except ValueError:
+        day = date.min
+    to = f"/posts/{int(post)}" if post.isdigit() else "/money"
+    return back(to, books.record(kind, amount, int(campaign) if campaign.isdigit() else None, int(post) if post.isdigit() else None, day, note) or "Saved.")
+
+
+@app.post("/money/total")
+def money_total(total: str = Form("")):
+    return back("/money", books.says(total) or "Compared with your records below.")
+
+
+@app.post("/money/{mid}/remove")
+def money_remove(mid: int):
+    books.remove(mid)
+    return back("/money", "Removed.")
+
+
 @app.get("/app.js")
 def script():
     return FileResponse(Path(__file__).parent / "app.js", media_type="text/javascript")
@@ -280,7 +328,13 @@ def post_page(request: Request, pid: int):
         if not p:
             raise HTTPException(404)
         desk.refresh(c, p)
-    return show(request, "post.html", p=p, place=desk.PLACES[p["platform"]])
+        lines = c.execute("SELECT * FROM money WHERE post_id=%s ORDER BY id", (pid,)).fetchall()
+    return show(request, "post.html", p=p, worth=books.estimate(p["terms"], p["views"]), lines=lines, today=date.today(), place=desk.PLACES[p["platform"]])
+
+
+@app.post("/posts/{pid}/review")
+def post_review(pid: int, result: str = Form(""), why: str = Form("")):
+    return back(f"/posts/{pid}", books.review(pid, result, why) or "Saved.")
 
 
 @app.post("/posts/{pid}/{action}")

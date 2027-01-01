@@ -14,6 +14,7 @@ AI_MODEL = os.environ.get("AI_MODEL", "claude-opus-5-6")
 
 DATA_DIR = Path(os.environ.get("DATA_DIR", "/data"))  # uploads and previews
 INBOX_DIR = Path(os.environ.get("INBOX_DIR", "/inbox"))  # the "footage" folder on the person's computer, read only
+YOUTUBE_API_KEY = os.environ.get("YOUTUBE_API_KEY", "")
 WHISPER_MODEL = os.environ.get("WHISPER_MODEL", "small")
 
 

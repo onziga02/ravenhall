@@ -72,6 +72,17 @@ CREATE TABLE IF NOT EXISTS posts(
   id bigserial PRIMARY KEY, clip_id bigint NOT NULL REFERENCES clips ON DELETE RESTRICT, platform text NOT NULL,
   state text NOT NULL DEFAULT 'queued', due_at timestamptz, posted_at timestamptz, submitted_at timestamptz,
   url text UNIQUE, final_text text, reminded int NOT NULL DEFAULT 0, created_at timestamptz NOT NULL DEFAULT now(), UNIQUE(clip_id, platform));
+ALTER TABLE posts ADD COLUMN IF NOT EXISTS terms jsonb;
+ALTER TABLE posts ADD COLUMN IF NOT EXISTS views bigint;
+ALTER TABLE posts ADD COLUMN IF NOT EXISTS views_at timestamptz;
+ALTER TABLE posts ADD COLUMN IF NOT EXISTS review text NOT NULL DEFAULT 'waiting';
+ALTER TABLE posts ADD COLUMN IF NOT EXISTS review_note text NOT NULL DEFAULT '';
+CREATE TABLE IF NOT EXISTS view_log(
+  post_id bigint NOT NULL REFERENCES posts ON DELETE CASCADE, at timestamptz NOT NULL DEFAULT now(), views bigint NOT NULL, source text NOT NULL);
+CREATE TABLE IF NOT EXISTS money(
+  id bigserial PRIMARY KEY, kind text NOT NULL, amount numeric(12,2) NOT NULL CHECK (amount > 0), on_date date NOT NULL,
+  campaign_id bigint REFERENCES campaigns ON DELETE RESTRICT, post_id bigint REFERENCES posts ON DELETE RESTRICT, note text NOT NULL DEFAULT '',
+  created_at timestamptz NOT NULL DEFAULT now());
 """
 
 DEFAULTS = {

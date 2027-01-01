@@ -6,6 +6,7 @@ x-app: &app
     DASHBOARD_PASSWORD: ${DASHBOARD_PASSWORD:?run start first}
     SECRET_KEY: ${SECRET_KEY:?run start first}
     ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+    YOUTUBE_API_KEY: ${YOUTUBE_API_KEY:-}
   volumes: ["media:/data", "./footage:/inbox:ro"]
   depends_on:
     db: {condition: service_healthy}
