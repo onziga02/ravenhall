@@ -60,8 +60,6 @@ def transcribe(footage_id):
             c.execute("UPDATE footage SET heard_to=%s WHERE id=%s", (done, footage_id))
     with db.tx() as c:
         c.execute("UPDATE footage SET heard_to=duration WHERE id=%s", (footage_id,))
-        if not c.execute("SELECT 1 FROM segments WHERE footage_id=%s LIMIT 1", (footage_id,)).fetchone():
-            raise jobs.GiveUp("No speech was found in this video.")
         queue_find(c, footage_id)
 
 

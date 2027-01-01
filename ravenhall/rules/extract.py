@@ -19,6 +19,8 @@ UNIT = r"(?:/|per)\s*(1\s?[Kk]\b|1,?000\b|thousand|100\s?[Kk]\b|100,?000\b|1\s?[
 RATE = re.compile(MONEY + r"(?:\s*(?:-|–|to)\s*" + MONEY + r")?\s*" + UNIT, re.I)
 GAMBLING = re.compile(r"\b(casinos?|gambl\w*|betting|sportsbook|wager\w*|slots|roobet|stake\.com|betr|duel\.com)\b", re.I)
 
+CHANCE = re.compile(r"\b(loot ?box\w*|mystery (?:box|pack)\w*|spin(?:s|ning)? (?:to|and|&) win|sweepstakes?|raffles?|(?:card|pack|live) rips?|rip (?:cards|packs)|digital packs?|prize packs?)\b", re.I)
+
 
 def number(digits, suffix=None):
     return float(digits.replace(",", "")) * {"k": 1e3, "m": 1e6}.get((suffix or "").lower(), 1)
@@ -180,6 +182,8 @@ def extract(text):
         if (m := re.search(r"\b(\d+)\s*days?\b", s, re.I)) and re.search(r"\b(keep|stay|remain|leave|live|up)\b", s, re.I) and re.search(r"\b(posts?|videos?|clips?|up|live)\b", s, re.I):
             put("keep_days", int(m[1]), s)
         # gambling
+        if CHANCE.search(s) and not NEGATION.search(s):
+            put("chance", True, s)
         if GAMBLING.search(s) and not NEGATION.search(s):
             put("gambling", True, s)
 

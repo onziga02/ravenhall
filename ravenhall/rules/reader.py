@@ -110,6 +110,9 @@ def build(brief, ai=None, submit_minutes=None, has_private=False):
         rules.append(rule("hidden_rules", "Hidden rules", "The site shows some rules only after you join", by="person", quote=q("hidden_rules"),
                           blocking=True, question="Join, then paste those rules into the box above. If there were none, write 'none'."))
 
+    if facts.get("chance"):
+        facts["red_flags"] = [dict(kind="gambling", why="It may promote paid games of chance, such as prize packs. Check that you are allowed to, and want to.", quote=q("chance"))]
+
     if ai:
         facts["topic"] = ai.topic
         seen = {_norm(r["quote"]) for r in rules if r["quote"]}
@@ -122,8 +125,8 @@ def build(brief, ai=None, submit_minutes=None, has_private=False):
                 question = f"I could not find the words behind this rule. Is it right? {a.value}"
             rules.append(rule(f"ai{i}", a.label, a.value, by=a.checked_by, quote=a.quote if real else None,
                               question=question, blocking=True))
-        facts["red_flags"] = [dict(kind=x.kind, why=x.why, quote=x.quote) for x in ai.red_flags if quoted(x.quote, brief)]
-        if any(x["kind"] == "gambling" for x in facts["red_flags"]):
+        facts["red_flags"] = facts.get("red_flags", []) + [dict(kind=x.kind, why=x.why, quote=x.quote) for x in ai.red_flags if quoted(x.quote, brief)]
+        if any(x.kind == "gambling" and quoted(x.quote, brief) for x in ai.red_flags):
             facts["gambling"] = True
     else:
         rules.append(rule("meaning", "Everything else", "Check each clip against the full brief, because no Claude API key is set to read it",

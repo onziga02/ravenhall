@@ -113,6 +113,14 @@ def banned(facts, said, caption, hook):
     return [res("Words to avoid", "fail" if hits else "pass", "; ".join(hits) if hits else "None of them are used")]
 
 
+SWEARS = re.compile(r"\b(\w*fuck\w*|(?:bull)?shit\w*|bitch\w*|ass(?:hole)?s?|cunt\w*|dick\w*|goddamn|motherf\w+|nigg\w+|fagg?\w*)\b", re.I)
+
+
+def language(said):
+    got = sorted({w.lower() for w in SWEARS.findall(said)})
+    return [res("Strong language", "you", "The clip includes: " + ", ".join(got))] if got else []
+
+
 def pictures(path, seconds, n=8):
     with tempfile.TemporaryDirectory() as tmp:
         ff.run(["ffmpeg", "-v", "error", *ff.LOCAL, "-i", str(path), "-vf", f"fps={n / seconds:.4f},scale=360:-2", "-frames:v", str(n), "-q:v", "5", f"{tmp}/%02d.jpg"], 5)

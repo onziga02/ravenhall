@@ -28,7 +28,7 @@ def schedule():
         c.execute("DELETE FROM jobs WHERE state='done' AND finished_at < now()-interval '7 days'")
 
 
-READING = 2  # raise this when the rule-reading code improves, so joined campaigns are read again
+READING = 3  # raise this when the rule-reading code improves, so joined campaigns are read again
 
 
 def reread():

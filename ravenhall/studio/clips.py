@@ -38,7 +38,7 @@ def start_best(c, footage_id):
     """Makes clips from the strongest moments without being asked. The number is a setting; 0 turns it off."""
     want = db.settings(c)["auto_clips"]
     have = c.execute("SELECT count(*) n FROM clips k JOIN moments m ON m.id=k.moment_id WHERE m.footage_id=%s", (footage_id,)).fetchone()["n"]
-    for m in c.execute("SELECT id FROM moments WHERE footage_id=%s AND state='suggested' AND score>=60 AND id NOT IN (SELECT moment_id FROM clips) "
+    for m in c.execute("SELECT id FROM moments WHERE footage_id=%s AND state='suggested' AND score>=50 AND id NOT IN (SELECT moment_id FROM clips) "
                        "ORDER BY score DESC, start_s LIMIT %s", (footage_id, max(0, want - have))).fetchall():
         create(c, m["id"])
 
@@ -112,7 +112,7 @@ def check_clip(clip_id, client=None):
     m = check.measure(path)
     results = check.file_checks(m, k["facts"])
     found, judge = check.rule_checks(rules, k["facts"], k["caption"], on)
-    results += found + check.banned(k["facts"], k["said"], k["caption"], k["hook"])
+    results += found + check.banned(k["facts"], k["said"], k["caption"], k["hook"]) + check.language(k["said"])
     if judge and (client or config.ai_available()):
         results += check.with_ai(path, m["seconds"], judge, k["said"], {p: post.final(k["caption"], k["facts"], p) for p in on}, client)
     else:

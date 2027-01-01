@@ -6,7 +6,7 @@ from pydantic import BaseModel, Field
 
 from ..core import config, db, jobs
 from ..rules import ai
-from . import vault
+from . import action, vault
 
 WINDOW = 90 * 60  # seconds of speech sent to the AI at a time
 
@@ -172,8 +172,11 @@ def find(footage_id, client=None):
         want = db.settings(c)["moments_per_video"]
     sents, (lo, hi) = sentences(words), limits(facts)
     use_ai = bool(client) or config.ai_available()
-    picks = with_ai(sents, lo, hi, want, rules, client) if use_ai else basic(sents, lo, hi, want)
+    picks = [] if not sents else with_ai(sents, lo, hi, want, rules, client) if use_ai else basic(sents, lo, hi, want)
     by = "AI" if use_ai else "basic finder"
+    if action.sparse(sents, f["duration"]):  # little speech, so sound and movement decide
+        picks = separate(picks + action.find(vault.source(f), f["duration"], lo, hi, want, sents), want)
+        by += " and action finder"
     with db.tx() as c:
         if not c.execute("SELECT 1 FROM footage WHERE id=%s FOR UPDATE", (footage_id,)).fetchone():
             return
