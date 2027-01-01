@@ -5,5 +5,6 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY ravenhall ravenhall
 RUN useradd -r raven && mkdir -p /data /inbox && chown raven /data
+ENV HF_HOME=/data/models/hf
 USER raven
 CMD ["python", "-m", "ravenhall.worker"]
