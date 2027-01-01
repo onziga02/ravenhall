@@ -39,7 +39,7 @@ def page(ext, status, html):
         if state == "signed_out":
             return True
         row = c.execute("UPDATE campaigns SET link_checked=now() WHERE source_key=%s AND external_id=%s RETURNING id,state", (KEY, ext)).fetchone()
-        if state != "joined":
+        if state != "joined" or row and row["state"] == "declined":  # "Not for me" wins over having joined
             return False
         if not row:  # joined before RAVENHALL had found it
             url = f"https://contentrewards.com/c/campaigns/{ext}"

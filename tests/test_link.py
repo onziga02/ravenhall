@@ -152,3 +152,11 @@ def test_addon_needs_its_key():
         assert web_.get("/link/todo", headers=key).json() == {"ids": []}
         assert web_.post("/link/page", headers=key, json={"id": ID, "status": 200, "html": "<a>Sign in</a>"}).json() == {"stop": True}
         assert web_.post("/link/page", headers=key, json={"id": "../x", "status": 200, "html": ""}).status_code == 422
+
+
+def test_not_for_me_wins():
+    cid = pipeline.save_brief("contentrewards", ID, "Modo", BODY)
+    work("main")
+    pipeline.decide(cid, "decline")
+    link.page(ID, 200, JOINED)
+    assert one("SELECT state FROM campaigns")["state"] == "declined" and not one("SELECT 1 x FROM jobs WHERE kind='read_joined'")
