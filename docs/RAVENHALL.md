@@ -1,6 +1,6 @@
 # RAVENHALL
 
-**Status:** version 2, rebuilt around paid campaigns. Approved on 1 January 2027. Layer 1 is built.
+**Status:** version 2, rebuilt around paid campaigns. Approved on 1 January 2027. Layers 1 and 2 are built.
 
 ## What it is
 

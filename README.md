@@ -2,7 +2,11 @@
 
 Finds paid clipping campaigns, turns their rules into checklists, and scores which are worth doing. See [the plan](docs/RAVENHALL.md) and [the architecture](docs/ARCHITECTURE.md).
 
-**Built so far: Layer 1, the campaign desk.** It doesn't make clips, join campaigns or post anything. Content Rewards is read automatically.
+**Built so far**
+- **Layer 1, the campaign desk:** finds campaigns on Content Rewards, reads their rules and scores them.
+- **Layer 2, the clip finder:** turns a campaign's video into text, suggests the best moments, and lets you approve or reject them.
+
+It doesn't edit finished clips, join campaigns or post anything yet.
 
 ## Start it on Windows
 
@@ -12,6 +16,15 @@ Finds paid clipping campaigns, turns their rules into checklists, and scores whi
 4. The dashboard opens at http://localhost:8000. Only your computer can open it.
 
 To stop it, use **Stop everything** on the Health page, or quit Docker Desktop. Your data is kept.
+
+## Find moments in a video
+
+1. Join a campaign on its own site, press **I have joined it**, and answer its open questions.
+2. Download the campaign's footage. Put it in the `footage` folder, or upload it on the campaign's page.
+3. Choose the video on the campaign's page, and say where the campaign gave it to you.
+4. Review the suggestions under **Footage**.
+
+The first video also downloads the speech model (about 500 MB). Speech is read on your own computer, and the video never leaves it. With a Claude API key, the text of the speech is sent to Claude to choose moments. Without one, a basic finder judges wording and rhythm only.
 
 ## Turn on AI reading
 
@@ -31,4 +44,4 @@ pip install -r requirements-dev.txt
 DATABASE_URL=postgresql://…/ravenhall_test python -m pytest   # erases that database
 ```
 
-`web` runs `ravenhall.dashboard.app`, and `worker` runs `ravenhall.worker`. Both need `DATABASE_URL`; the dashboard also needs `DASHBOARD_PASSWORD` and `SECRET_KEY`.
+`web` runs `ravenhall.dashboard.app`, `worker` runs `ravenhall.worker main`, and `media` runs `ravenhall.worker media` (video work, needs FFmpeg). Both need `DATABASE_URL`; the dashboard also needs `DASHBOARD_PASSWORD` and `SECRET_KEY`.

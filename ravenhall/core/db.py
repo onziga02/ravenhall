@@ -40,6 +40,20 @@ CREATE TABLE IF NOT EXISTS history(
 CREATE TABLE IF NOT EXISTS ai_usage(
   id bigserial PRIMARY KEY, at timestamptz NOT NULL DEFAULT now(), purpose text NOT NULL, cost_usd numeric NOT NULL);
 CREATE TABLE IF NOT EXISTS settings(key text PRIMARY KEY, value jsonb NOT NULL);
+ALTER TABLE jobs ADD COLUMN IF NOT EXISTS lane text NOT NULL DEFAULT 'main';
+CREATE TABLE IF NOT EXISTS footage(
+  id bigserial PRIMARY KEY, campaign_id bigint NOT NULL REFERENCES campaigns ON DELETE CASCADE,
+  name text NOT NULL, location text NOT NULL, size bigint NOT NULL, sha256 text, permission text NOT NULL,
+  state text NOT NULL DEFAULT 'checking', error text, duration real, language text, heard_to real NOT NULL DEFAULT 0,
+  found_by text, created_at timestamptz NOT NULL DEFAULT now(), UNIQUE(campaign_id, location));
+CREATE TABLE IF NOT EXISTS segments(
+  footage_id bigint NOT NULL REFERENCES footage ON DELETE CASCADE, start_s real NOT NULL, end_s real NOT NULL,
+  words jsonb NOT NULL, PRIMARY KEY(footage_id, start_s));
+CREATE TABLE IF NOT EXISTS moments(
+  id bigserial PRIMARY KEY, footage_id bigint NOT NULL REFERENCES footage ON DELETE CASCADE,
+  start_s real NOT NULL, end_s real NOT NULL, title text NOT NULL, score int NOT NULL, reasons jsonb NOT NULL,
+  body text NOT NULL, found_by text NOT NULL, state text NOT NULL DEFAULT 'suggested', preview boolean NOT NULL DEFAULT false,
+  created_at timestamptz NOT NULL DEFAULT now());
 """
 
 DEFAULTS = {
@@ -50,6 +64,7 @@ DEFAULTS = {
     "ai_daily_limit_usd": 2.0,
     "scan_minutes": 60,
     "max_campaigns_per_scan": 25,
+    "moments_per_video": 10,
 }
 
 SOURCES = [

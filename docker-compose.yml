@@ -6,6 +6,7 @@ x-app: &app
     DASHBOARD_PASSWORD: ${DASHBOARD_PASSWORD:?run start first}
     SECRET_KEY: ${SECRET_KEY:?run start first}
     ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+  volumes: ["media:/data", "./footage:/inbox:ro"]
   depends_on:
     db: {condition: service_healthy}
 services:
@@ -22,4 +23,8 @@ services:
     ports: ["127.0.0.1:8000:8000"]
   worker:
     <<: *app
-volumes: {data: {}}
+    command: python -m ravenhall.worker main
+  media:
+    <<: *app
+    command: python -m ravenhall.worker media
+volumes: {data: {}, media: {}}

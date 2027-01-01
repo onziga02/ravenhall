@@ -51,6 +51,11 @@ def spent_today(c):
 
 
 def read(brief: str, client=None) -> AIReading:
+    return ask("read brief", SYSTEM, f"<brief>\n{brief}\n</brief>", AIReading, client)
+
+
+def ask(purpose, system, content, form, client=None):
+    """One question to Claude, answered by filling in `form`. Respects the daily limit and records the cost."""
     with db.tx() as c:
         limit = float(db.settings(c)["ai_daily_limit_usd"])
         if spent_today(c) >= limit:
@@ -58,17 +63,17 @@ def read(brief: str, client=None) -> AIReading:
     client = client or anthropic.Anthropic()
     try:
         r = client.beta.messages.parse(
-            model=config.AI_MODEL, max_tokens=16000, system=SYSTEM,
-            output_config={"effort": "medium"}, output_format=AIReading,
+            model=config.AI_MODEL, max_tokens=16000, system=system,
+            output_config={"effort": "medium"}, output_format=form,
             betas=["server-side-fallback-2026-07-01"], fallbacks="default",
-            messages=[{"role": "user", "content": f"<brief>\n{brief}\n</brief>"}])
+            messages=[{"role": "user", "content": content}])
     except ValidationError as e:
         raise RuntimeError("The AI reply was incomplete.") from e
     except (anthropic.AuthenticationError, anthropic.PermissionDeniedError) as e:
         raise jobs.GiveUp("The Claude API key was rejected. Check it in the .env file.") from e
     with db.tx() as c:
-        c.execute("INSERT INTO ai_usage(purpose,cost_usd) VALUES('read brief',%s)",
-                  (r.usage.input_tokens * PRICE_IN + r.usage.output_tokens * PRICE_OUT,))
+        c.execute("INSERT INTO ai_usage(purpose,cost_usd) VALUES(%s,%s)",
+                  (purpose, r.usage.input_tokens * PRICE_IN + r.usage.output_tokens * PRICE_OUT,))
     if r.stop_reason != "end_turn" or r.parsed_output is None:
-        raise RuntimeError(f"The AI gave no usable reading ({r.stop_reason}).")
+        raise RuntimeError(f"The AI gave no usable answer ({r.stop_reason}).")
     return r.parsed_output

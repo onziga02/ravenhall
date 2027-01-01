@@ -1,6 +1,6 @@
 # RAVENHALL architecture
 
-**Status:** approved on 1 January 2027. Layer 1 is built. It follows version 2 of [the plan](RAVENHALL.md), built around paid campaigns.
+**Status:** approved on 1 January 2027. Layers 1 and 2 are built. It follows version 2 of [the plan](RAVENHALL.md), built around paid campaigns.
 
 ![System diagram](architecture-diagram.png)
 

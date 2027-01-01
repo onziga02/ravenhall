@@ -1,0 +1,2 @@
+{% extends "base.html" %}{% block body %}<h1>Footage</h1>{% if rate is not none %}<p>You approved <b>{{rate}}%</b> of the {{decided}} moments you have judged.</p>{% endif %}
+{% for f in rows %}<div class="card row"><div><a href="/footage/{{f.id}}"><b>{{f.name}}</b></a><br><span class="dim">{{f.title}} · {{FSTATES[f.state]}}{% if f.n %} · {{f.todo}} to review, {{f.yes}} approved{% endif %}</span></div><a class="btn" href="/footage/{{f.id}}">Open</a></div>{% else %}<p class="dim">No footage yet. Open a campaign you have joined to add some.</p>{% endfor %}{% endblock %}

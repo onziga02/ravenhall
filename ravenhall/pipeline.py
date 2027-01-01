@@ -7,6 +7,7 @@ from psycopg.types.json import Jsonb
 
 from .core import config, db, jobs
 from .judge.score import judge
+from .media import transcribe
 from .rules import ai, reader
 from .rules.extract import extract, sentences
 
@@ -103,6 +104,7 @@ def read_brief(brief_id, client=None):
         c.execute("UPDATE campaigns SET facts=%s WHERE id=%s", (Jsonb(facts), b["campaign_id"]))
         db.log(c, "Rule reader", f"Read the brief and wrote {len(rules)} rules", b["campaign_id"])
         rejudge(c, b["campaign_id"])
+        transcribe.answers_changed(c, b["campaign_id"])
 
 
 def current_rules(c, cid):
@@ -144,6 +146,7 @@ def answer_rule(rule_id, answer):
         c.execute("UPDATE campaigns SET facts=%s WHERE id=%s", (Jsonb(facts), r["campaign_id"]))
         db.log(c, "You", f"Answered “{r['label']}”: {answer[:200]}", r["campaign_id"])
         rejudge(c, r["campaign_id"])
+        transcribe.answers_changed(c, r["campaign_id"])
 
 
 def decide(cid, action):

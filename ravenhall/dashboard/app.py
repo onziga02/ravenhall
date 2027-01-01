@@ -5,13 +5,14 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from urllib.parse import quote, urlsplit
 
-from fastapi import FastAPI, Form, HTTPException, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from starlette.middleware.sessions import SessionMiddleware
 
 from .. import pipeline
 from ..core import config, db, jobs
+from ..media import moments, transcribe, vault
 from ..rules.ai import spent_today
 
 if len(config.DASHBOARD_PASSWORD) < 10 or len(config.SECRET_KEY) < 32:
@@ -28,6 +29,9 @@ async def lifespan(_):
 app = FastAPI(title="RAVENHALL", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 T = Jinja2Templates(Path(__file__).parent / "templates")
 T.env.globals["STATES"] = pipeline.STATES
+T.env.globals["FSTATES"] = vault.STATES
+T.env.filters["clock"] = lambda s: f"{int(s) // 3600}:{int(s) % 3600 // 60:02}:{int(s) % 60:02}" if s >= 3600 else f"{int(s) // 60}:{int(s) % 60:02}"
+T.env.filters["gb"] = lambda n: f"{n / 1e9:.1f} GB" if n >= 1e9 else f"{max(n / 1e6, 0.1):.1f} MB"
 T.env.filters["safe_url"] = lambda u: u if u and urlsplit(u).scheme in ("http", "https") else None
 fails: list[float] = []
 
@@ -43,7 +47,7 @@ async def guard(request: Request, call_next):
     r = await call_next(request)
     r.headers.update({"X-Frame-Options": "DENY", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "same-origin",
                       "Cache-Control": "no-store",
-                      "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'"})
+                      "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; media-src 'self'; form-action 'self'; base-uri 'none'"})
     return r
 
 
@@ -92,6 +96,10 @@ def logout(request: Request):
     return back("/login")
 
 
+REVIEW = ("SELECT f.*, c.title, count(m.id) n, count(*) FILTER(WHERE m.state='suggested') todo, count(*) FILTER(WHERE m.state='approved') yes, "
+          "count(*) FILTER(WHERE m.state='rejected') no FROM footage f JOIN campaigns c ON c.id=f.campaign_id LEFT JOIN moments m ON m.footage_id=f.id GROUP BY f.id,c.title ")
+
+
 @app.get("/")
 def today(request: Request):
     with db.tx() as c:
@@ -101,7 +109,8 @@ def today(request: Request):
                         "ORDER BY c.state='joined' DESC, c.score DESC, c.id, r.id LIMIT 30").fetchall()
         join = c.execute("SELECT * FROM campaigns WHERE state='waiting' ORDER BY score DESC LIMIT 20").fetchall()
         counts = {r["state"]: r["n"] for r in c.execute("SELECT state,count(*) n FROM campaigns GROUP BY state")}
-    return show(request, "today.html", ask=ask, join=join, counts=counts)
+        review = c.execute(REVIEW + "HAVING count(*) FILTER(WHERE m.state='suggested')>0 ORDER BY f.id DESC LIMIT 20").fetchall()
+    return show(request, "today.html", review=review, ask=ask, join=join, counts=counts)
 
 
 @app.get("/campaigns")
@@ -122,7 +131,8 @@ def campaign(request: Request, cid: int):
         rules = pipeline.current_rules(c, cid)
         history = c.execute("SELECT * FROM history WHERE campaign_id=%s ORDER BY id DESC LIMIT 50", (cid,)).fetchall()
         src = c.execute("SELECT name FROM sources WHERE key=%s", (row["source_key"],)).fetchone()
-    return show(request, "campaign.html", c=row, brief=brief, rules=rules, history=history, source=src["name"] if src else "Pasted by you")
+        videos = c.execute("SELECT * FROM footage WHERE campaign_id=%s ORDER BY id", (cid,)).fetchall()
+    return show(request, "campaign.html", videos=videos, inbox=vault.inbox() if row["state"] == "joined" else [], c=row, brief=brief, rules=rules, history=history, source=src["name"] if src else "Pasted by you")
 
 
 @app.post("/campaigns/{cid}/rules")
@@ -131,6 +141,65 @@ def private_rules(cid: int, body: str = Form("")):
     if not 10 <= len(body) <= 60000:
         return back(f"/campaigns/{cid}", "Paste the rules first.")
     return back(f"/campaigns/{cid}", pipeline.add_private_rules(cid, body) or "Saved. The rules are being read again.")
+
+
+@app.post("/campaigns/{cid}/footage")
+def add_footage(cid: int, permission: str = Form(""), inbox: str = Form(""), video: UploadFile | None = File(None)):
+    upload = (video.filename, video.file, video.size or 0) if video and video.filename else None
+    fid, err = vault.add(cid, permission, inbox or None, upload)
+    return back(f"/campaigns/{cid}", err) if err else back(f"/footage/{fid}")
+
+
+@app.get("/footage")
+def footage_list(request: Request):
+    with db.tx() as c:
+        rows = c.execute(REVIEW + "ORDER BY f.id DESC").fetchall()
+    yes, no = sum(r["yes"] for r in rows), sum(r["no"] for r in rows)
+    return show(request, "footage_list.html", rows=rows, rate=round(100 * yes / (yes + no)) if yes + no else None, decided=yes + no)
+
+
+@app.get("/footage/{fid}")
+def footage(request: Request, fid: int):
+    with db.tx() as c:
+        f = c.execute("SELECT f.*, c.title, c.facts FROM footage f JOIN campaigns c ON c.id=f.campaign_id WHERE f.id=%s", (fid,)).fetchone()
+        if not f:
+            raise HTTPException(404)
+        rows = c.execute("SELECT * FROM moments WHERE footage_id=%s ORDER BY (state='rejected'), score DESC, start_s", (fid,)).fetchall()
+    busy = f["state"] in ("checking", "listening", "finding") or any(not m["preview"] for m in rows)
+    return show(request, "footage.html", f=f, moments=rows, busy=busy, limits=moments.limits(f["facts"]))
+
+
+@app.post("/footage/{fid}/{action}")
+def footage_act(fid: int, action: str):
+    if action == "remove":
+        cid = vault.remove(fid)
+        return back(f"/campaigns/{cid}" if cid else "/footage", "Removed.")
+    with db.tx() as c:
+        f = vault.get(c, fid)
+        if not f or action not in ("retry", "find"):
+            raise HTTPException(404)
+        if action == "retry" and f["state"] == "failed":
+            vault.start(c, fid)
+        elif action == "find" and f["state"] == "ready":
+            transcribe.queue_find(c, fid)
+    return back(f"/footage/{fid}")
+
+
+@app.post("/moments/{mid}/{action}")
+def moment_act(mid: int, action: str):
+    states = {"approve": "approved", "reject": "rejected", "undo": "suggested"}
+    if action not in states:
+        raise HTTPException(404)
+    fid, err = moments.decide(mid, states[action])
+    return RedirectResponse(f"/footage/{fid}#m{mid}", 303) if fid else back("/footage", err)
+
+
+@app.get("/moments/{mid}/video")
+def moment_video(mid: int):
+    p = vault.preview_path(mid)
+    if not p.is_file():
+        raise HTTPException(404)
+    return FileResponse(p, media_type="video/mp4")
 
 
 @app.post("/campaigns/{cid}/{action}")
@@ -174,7 +243,8 @@ def health(request: Request):
                    queue=c.execute("SELECT count(*) FILTER(WHERE state='queued') queued, count(*) FILTER(WHERE state='running') running, "
                                    "count(*) FILTER(WHERE state='done' AND finished_at>now()-interval '1 day') done FROM jobs").fetchone(),
                    spent=spent_today(c), ai=config.ai_available(),
-                   worker=c.execute("SELECT (value#>>'{}')::timestamptz > now()-interval '3 minutes' ok FROM settings WHERE key='worker_seen'").fetchone(),
+                   worker=c.execute("SELECT (value#>>'{}')::timestamptz > now()-interval '3 minutes' ok FROM settings WHERE key='main_seen'").fetchone(),
+                   media=c.execute("SELECT (value#>>'{}')::timestamptz > now()-interval '3 minutes' OR EXISTS(SELECT 1 FROM jobs WHERE lane='media' AND state='running' AND locked_at>now()-interval '3 minutes') ok FROM settings WHERE key='media_seen'").fetchone(),
                    history=c.execute("SELECT h.*,c.title FROM history h LEFT JOIN campaigns c ON c.id=h.campaign_id ORDER BY h.id DESC LIMIT 40").fetchall())
     return show(request, "health.html", **ctx)
 
@@ -213,7 +283,7 @@ def retry(jid: int):
     with db.tx() as c:
         j = c.execute("DELETE FROM jobs WHERE id=%s AND state='failed' RETURNING *", (jid,)).fetchone()
         if j:
-            jobs.enqueue(c, j["kind"], j["payload"], j["dedupe"])
+            jobs.enqueue(c, j["kind"], j["payload"], j["dedupe"], lane=j["lane"])
     return back("/health", "Queued again.")
 
 
