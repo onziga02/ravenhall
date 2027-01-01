@@ -67,6 +67,11 @@ CREATE TABLE IF NOT EXISTS clips(
   trim_start real NOT NULL DEFAULT 0, trim_end real NOT NULL DEFAULT 0, fixes text NOT NULL DEFAULT '',
   said text NOT NULL DEFAULT '', seconds real, checks jsonb NOT NULL DEFAULT '[]', error text,
   created_at timestamptz NOT NULL DEFAULT now());
+ALTER TABLE campaigns ADD COLUMN IF NOT EXISTS no_post boolean NOT NULL DEFAULT false;
+CREATE TABLE IF NOT EXISTS posts(
+  id bigserial PRIMARY KEY, clip_id bigint NOT NULL REFERENCES clips ON DELETE RESTRICT, platform text NOT NULL,
+  state text NOT NULL DEFAULT 'queued', due_at timestamptz, posted_at timestamptz, submitted_at timestamptz,
+  url text UNIQUE, final_text text, reminded int NOT NULL DEFAULT 0, created_at timestamptz NOT NULL DEFAULT now(), UNIQUE(clip_id, platform));
 """
 
 DEFAULTS = {
@@ -79,6 +84,11 @@ DEFAULTS = {
     "max_campaigns_per_scan": 25,
     "moments_per_video": 10,
     "auto_clips": 3,
+    "posts_per_day": 3,
+    "post_gap_hours": 3,
+    "post_from": 10,
+    "post_to": 22,
+    "timezone": "UTC",
     "max_video_gb": 10,
     "max_videos_per_campaign": 20,
 }

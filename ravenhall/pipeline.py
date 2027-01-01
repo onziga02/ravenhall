@@ -10,6 +10,7 @@ from .judge.score import judge
 from .media import downloads, transcribe
 from .rules import ai, reader
 from .rules.extract import extract, sentences
+from .publishing import desk
 from .studio import clips
 
 STATES = {
@@ -141,6 +142,7 @@ def rejudge(c, cid):
     c.execute("UPDATE campaigns SET score=%s, verdict=%s, reasons=%s, state=%s, updated_at=now() WHERE id=%s",
               (j["score"], j["verdict"], Jsonb(j["reasons"]), state, cid))
     if state != row["state"]:
+        desk.replan(c)  # a paused or closed campaign leaves the posting queue at once
         db.log(c, "Judge", f"{STATES[row['state']]} → {STATES[state]} (score {j['score']})", cid)
 
 
@@ -179,8 +181,13 @@ def decide(cid, action):
             c.execute("UPDATE campaigns SET state='joined', updated_at=now() WHERE id=%s", (cid,))
             db.log(c, "You", "Marked this campaign as joined", cid)
             downloads.collect(c, cid)
+        elif action in ("test", "real") and row["state"] in ("joined", "paused"):
+            c.execute("UPDATE campaigns SET no_post=%s WHERE id=%s", (action == "test", cid))
+            db.log(c, "You", "Marked as testing only" if action == "test" else "Allowed posting", cid)
+            desk.replan(c)
         elif action == "decline":
             c.execute("UPDATE campaigns SET state='declined', updated_at=now() WHERE id=%s", (cid,))
+            desk.replan(c)
             db.log(c, "You", "Declined this campaign", cid)
         elif action == "reopen" and row["state"] == "declined":
             c.execute("UPDATE campaigns SET state='found' WHERE id=%s", (cid,))

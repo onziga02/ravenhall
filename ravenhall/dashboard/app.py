@@ -1,6 +1,7 @@
 """The dashboard. Every page needs a login, and every change must come from the dashboard itself."""
 import hmac
 import time
+from zoneinfo import available_timezones
 from contextlib import asynccontextmanager
 from pathlib import Path
 from urllib.parse import quote, urlsplit
@@ -16,6 +17,7 @@ from ..core import config, db, jobs
 from ..media import downloads, moments, transcribe, vault
 from ..rules.ai import spent_today
 from ..sources import link
+from ..publishing import desk
 from ..studio import clips, post
 
 if len(config.DASHBOARD_PASSWORD) < 10 or len(config.SECRET_KEY) < 32:
@@ -56,7 +58,7 @@ async def guard(request: Request, call_next):
     r = await call_next(request)
     r.headers.update({"X-Frame-Options": "DENY", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "same-origin",
                       "Cache-Control": "no-store",
-                      "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; media-src 'self'; form-action 'self'; base-uri 'none'"})
+                      "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; media-src 'self'; script-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'"})
     return r
 
 
@@ -66,7 +68,8 @@ app.add_middleware(SessionMiddleware, secret_key=config.SECRET_KEY, same_site="s
 
 def show(request, name, **ctx):
     with db.tx() as c:
-        ctx["paused"] = db.settings(c)["paused"]
+        cfg = db.settings(c)
+        ctx["paused"], ctx["zone"] = cfg["paused"], cfg["timezone"]
     return T.TemplateResponse(request, name, {**ctx, "msg": request.query_params.get("msg"), "page": name})
 
 
@@ -90,6 +93,11 @@ class LinkPage(BaseModel):
 @app.get("/link/todo")
 def link_todo():
     return {"ids": link.todo()}
+
+
+@app.get("/link/reminders")
+def link_reminders():
+    return desk.reminders()
 
 
 @app.post("/link/page")
@@ -135,8 +143,9 @@ def today(request: Request):
         join = c.execute("SELECT * FROM campaigns WHERE state='waiting' ORDER BY score DESC LIMIT 20").fetchall()
         counts = {r["state"]: r["n"] for r in c.execute("SELECT state,count(*) n FROM campaigns GROUP BY state")}
         review = c.execute(REVIEW + "HAVING count(*) FILTER(WHERE m.state='suggested')>0 ORDER BY f.id DESC LIMIT 20").fetchall()
+        post_desk = desk.board(c)
         made = c.execute(clips.ONE + "WHERE k.state IN ('passed','yours','questions','blocked','failed') ORDER BY k.state='passed' DESC, k.state='yours' DESC, k.id DESC LIMIT 20").fetchall()
-    return show(request, "today.html", made=made, review=review, ask=ask, join=join, counts=counts)
+    return show(request, "today.html", desk=post_desk, made=made, review=review, ask=ask, join=join, counts=counts)
 
 
 @app.get("/campaigns")
@@ -211,6 +220,8 @@ def footage(request: Request, fid: int):
 def footage_act(fid: int, action: str):
     if action == "remove":
         cid = vault.remove(fid)
+        if cid is False:
+            return back(f"/footage/{fid}", "This video has posted clips, so it stays on record.")
         return back(f"/campaigns/{cid}" if cid else "/footage", "Removed.")
     with db.tx() as c:
         f = vault.get(c, fid)
@@ -238,6 +249,48 @@ def moment_video(mid: int):
     if not p.is_file():
         raise HTTPException(404)
     return FileResponse(p, media_type="video/mp4")
+
+
+@app.get("/app.js")
+def script():
+    return FileResponse(Path(__file__).parent / "app.js", media_type="text/javascript")
+
+
+@app.post("/timezone")
+def set_zone(zone: str = Form("")):
+    if zone not in available_timezones():
+        raise HTTPException(400)
+    with db.tx() as c:
+        db.set_setting(c, "timezone", zone)
+        desk.replan(c)
+    return {"ok": True}
+
+
+@app.get("/queue")
+def queue(request: Request):
+    with db.tx() as c:
+        rows = desk.board(c)
+    return show(request, "queue.html", desk=rows)
+
+
+@app.get("/posts/{pid}")
+def post_page(request: Request, pid: int):
+    with db.tx() as c:
+        p = desk.get(c, pid)
+        if not p:
+            raise HTTPException(404)
+        desk.refresh(c, p)
+    return show(request, "post.html", p=p, place=desk.PLACES[p["platform"]])
+
+
+@app.post("/posts/{pid}/{action}")
+def post_act(pid: int, action: str, url: str = Form(""), minutes_ago: int = Form(0)):
+    do = {"posted": lambda: desk.posted(pid, url, minutes_ago), "link": lambda: desk.set_link(pid, url), "submitted": lambda: desk.submitted(pid, url),
+          "undo": lambda: desk.undo(pid), "skip": lambda: desk.skip(pid)}.get(action)
+    if not do:
+        raise HTTPException(404)
+    err = do()
+    return back("/queue" if action in ("submitted", "skip") and not err else f"/posts/{pid}", err or ("Submitted. Well done." if action == "submitted" else None))
 
 
 @app.get("/clips")
@@ -278,7 +331,8 @@ def clip_edit(kid: int, hook: str = Form(""), caption: str = Form(""), layout: s
 
 @app.post("/clips/{kid}/{action}")
 def clip_act(kid: int, action: str):
-    return back(f"/clips/{kid}", clips.decide(kid, action))
+    err = clips.decide(kid, action)
+    return back(f"/clips/{kid}", err or ("Approved, and added to the posting queue." if action == "approve" else None))
 
 
 @app.post("/campaigns/{cid}/{action}")
@@ -370,14 +424,18 @@ def retry(jid: int):
 
 @app.post("/settings")
 def save_settings(platforms: list[str] = Form([]), expected_views: int = Form(...), ai_daily_limit_usd: float = Form(...),
-                  allow_gambling: bool = Form(False), auto_clips: int = Form(3)):
+                  allow_gambling: bool = Form(False), auto_clips: int = Form(3),
+                  posts_per_day: int = Form(3), post_gap_hours: int = Form(3), post_from: int = Form(10), post_to: int = Form(22)):
     good = [p for p in ("TikTok", "Instagram", "YouTube", "Facebook", "X") if p in platforms]
-    if not good or not 100 <= expected_views <= 10_000_000 or not 0 <= ai_daily_limit_usd <= 1000 or not 0 <= auto_clips <= 10:
+    if not good or not 100 <= expected_views <= 10_000_000 or not 0 <= ai_daily_limit_usd <= 1000 or not 0 <= auto_clips <= 10 \
+            or not 1 <= posts_per_day <= 20 or not 0 <= post_gap_hours <= 24 or not 0 <= post_from < post_to <= 24:
         return back("/health", "Check the settings: pick a platform and use sensible numbers.")
     with db.tx() as c:
-        for k, v in dict(platforms=good, expected_views=expected_views, ai_daily_limit_usd=ai_daily_limit_usd, allow_gambling=allow_gambling, auto_clips=auto_clips).items():
+        for k, v in dict(platforms=good, expected_views=expected_views, ai_daily_limit_usd=ai_daily_limit_usd, allow_gambling=allow_gambling, auto_clips=auto_clips,
+                         posts_per_day=posts_per_day, post_gap_hours=post_gap_hours, post_from=post_from, post_to=post_to).items():
             db.set_setting(c, k, v)
         db.log(c, "You", "Changed the settings")
         for r in c.execute("SELECT id FROM campaigns WHERE facts<>'{}' ORDER BY id").fetchall():
             pipeline.rejudge(c, r["id"])
+        desk.replan(c)
     return back("/health", "Saved. Every campaign was scored again.")

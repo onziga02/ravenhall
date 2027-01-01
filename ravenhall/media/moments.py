@@ -210,6 +210,7 @@ def decide(mid, state):
         if state == "approved":
             clips.create(c, mid)
         else:  # an approved clip is only undone on its own page
+            c.execute("DELETE FROM posts WHERE state IN ('queued','skipped') AND clip_id IN (SELECT id FROM clips WHERE moment_id=%s AND state NOT IN ('approved','rejected'))", (mid,))
             c.execute("DELETE FROM clips WHERE moment_id=%s AND state NOT IN ('approved','rejected')", (mid,))
         cid = vault.get(c, r["footage_id"])["campaign_id"]
         db.log(c, "You", {"approved": "Approved", "rejected": "Rejected", "suggested": "Reconsidered"}[state] + f" a moment: {r['title']}", cid)

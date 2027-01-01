@@ -38,7 +38,16 @@ async function check() {
 }
 
 chrome.runtime.onMessage.addListener(m => { if (m.joined) read(m.joined).catch(e => console.log(e.message)); });
-chrome.alarms.onAlarm.addListener(check);
+// Shows a reminder when a clip is ready to post, or a link still has to be submitted.
+async function remind() {
+  try {
+    for (const r of await home("/link/reminders"))
+      chrome.notifications.create(HOME + r.path + "#" + r.id, {type: "basic", iconUrl: "icon.png", title: r.title, message: r.message, requireInteraction: true});
+  } catch (e) {} // RAVENHALL is not running
+}
+chrome.notifications.onClicked.addListener(id => { chrome.tabs.create({url: id}); chrome.notifications.clear(id); });
+chrome.alarms.onAlarm.addListener(a => a.name === "remind" ? remind() : check());
+chrome.alarms.get("remind").then(a => a || chrome.alarms.create("remind", {periodInMinutes: 1}));
 chrome.alarms.get("check").then(a => a || chrome.alarms.create("check", {periodInMinutes: 15}));
 chrome.runtime.onInstalled.addListener(check);
 chrome.runtime.onStartup.addListener(check);

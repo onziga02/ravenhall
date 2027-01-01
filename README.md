@@ -6,8 +6,9 @@ Finds paid clipping campaigns, turns their rules into checklists, and scores whi
 - **Layer 1, the campaign desk:** finds campaigns on Content Rewards, reads their rules and scores them.
 - **Layer 2, the clip finder:** turns a campaign's video into text, suggests the best moments, and lets you approve or reject them.
 - **Layer 3, the editor and checker:** turns the strongest moments into vertical clips with captions and an ad label, writes the post caption, and tests each clip against the campaign's rules.
+- **Layer 4, the publish desk:** plans when to post each approved clip, prepares the caption and steps for each platform, and counts down to the campaign's submission deadline.
 
-It doesn't join campaigns or post anything yet.
+It doesn't join campaigns, post or submit for you. You do those three steps.
 
 ## Start it on Windows
 
@@ -49,6 +50,16 @@ RAVENHALL makes clips from the three strongest moments of each video without ask
 - Required words, tags and #ad are added to every caption by code.
 - With a Claude API key, Claude also checks written rules, using the spoken words and still pictures from the clip. Anything it isn't sure of is left for you. Without a key, you check those rules yourself.
 - Switch on the platform's own paid-partnership label when you post.
+
+## Post and submit
+
+Approving a clip adds it to **Post**, once for each platform its campaign allows and you use. Posts are spaced out: at most 3 a day on each platform, 3 hours apart, between 10:00 and 22:00 in your time zone. Change this under **Health and settings**.
+
+1. Open a post that is ready. Follow its steps: open the campaign, download the video, copy the caption, and post it.
+2. Press **I posted it** straight away. The countdown starts.
+3. Paste the post's link, submit it on the campaign, then press **I submitted it**.
+
+The browser add-on shows a reminder when a clip is ready, and again at about 20 and 7 minutes before the deadline. Keep your browser open for these. Clips from a paused or closed campaign are held back. Press **Testing only** on a campaign to keep its clips out of the queue for good.
 
 ## Turn on AI reading
 

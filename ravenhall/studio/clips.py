@@ -6,6 +6,7 @@ from psycopg.types.json import Jsonb
 
 from ..core import config, db, jobs
 from ..media import ff, moments, vault
+from ..publishing import desk
 from . import captions, check, post
 
 STATES = {"making": "Being made", "checking": "Being checked", "passed": "Passed every check", "yours": "Needs your eyes", "questions": "Waiting for your answers",
@@ -134,6 +135,8 @@ def check_clip(clip_id, client=None):
         elif now["state"] == "approved":
             db.log(c, "Checker", f"An approved clip no longer passes: {k['title']}", k["campaign_id"])
         c.execute("UPDATE clips SET state=%s, checks=%s, seconds=%s WHERE id=%s", (state, Jsonb(results), m["seconds"], clip_id))
+        if now["state"] == "approved":
+            desk.replan(c)
 
 
 def recheck(c, campaign_id):
@@ -150,10 +153,13 @@ def edit(clip_id, hook, caption, layout, show_words, ad_on_screen, trim_start, t
     if not caption.strip():
         return "Write a caption first."
     with db.tx() as c:
+        if desk.is_posted(c, clip_id):
+            return "This clip is already posted, so it can't be changed."
         if not c.execute("UPDATE clips SET hook=%s, caption=%s, layout=%s, show_words=%s, ad_on_screen=%s, trim_start=%s, trim_end=%s, fixes=%s, version=version+1 WHERE id=%s AND state<>'rejected' RETURNING 1",
                          (hook.strip()[:120], caption.strip()[:3000], layout, show_words, ad_on_screen, trim_start, trim_end, fixes.strip()[:2000], clip_id)).fetchone():
             return "That clip can't be changed now."
         queue(c, clip_id)
+        desk.replan(c)
 
 
 def decide(clip_id, action):
@@ -168,7 +174,11 @@ def decide(clip_id, action):
             c.execute("UPDATE clips SET state='approved' WHERE id=%s", (clip_id,))
             c.execute("UPDATE moments SET state='approved' WHERE id=%s", (k["moment_id"],))
             db.log(c, "You", f"Approved a clip: {k['title']}", k["campaign_id"])
+            desk.add(c, clip_id)
+        elif desk.is_posted(c, clip_id):
+            return "This clip is already posted, so it stays on record."
         elif action == "reject":
+            desk.drop(c, clip_id)
             c.execute("UPDATE clips SET state='rejected', version=version+1 WHERE id=%s", (clip_id,))
             c.execute("UPDATE moments SET state='rejected' WHERE id=%s", (k["moment_id"],))
             db.log(c, "You", f"Rejected a clip: {k['title']}", k["campaign_id"])

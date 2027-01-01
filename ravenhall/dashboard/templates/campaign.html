@@ -3,6 +3,7 @@
 <p>{% if c.url|safe_url %}<a class="btn" href="{{c.url|safe_url}}" target="_blank" rel="noopener noreferrer">Open the campaign page</a>{% endif %}
 {% if c.state=='waiting' %}<form class="in" method="post" action="/campaigns/{{c.id}}/join"><button class="main">I have joined it</button></form>{% endif %}
 {% if c.state=='declined' %}<form class="in" method="post" action="/campaigns/{{c.id}}/reopen"><button>Consider it again</button></form>{% else %}<form class="in" method="post" action="/campaigns/{{c.id}}/decline"><button>Not for me</button></form>{% endif %}</p>
+{% if c.state in ('joined','paused') %}<form class="card row {{'note' if c.no_post}}" method="post" action="/campaigns/{{c.id}}/{{'real' if c.no_post else 'test'}}"><span>{{'Testing only. Its clips are never put up for posting.' if c.no_post else 'Approved clips join the posting queue.'}}</span><button>{{'Allow posting' if c.no_post else 'Testing only'}}</button></form>{% endif %}
 {% if c.state=='waiting' %}<p class="dim">Join on the campaign's own site first, then press “I have joined it”.</p>{% endif %}
 <h2>Why this score</h2><div class="card">{% for r in c.reasons %}<div class="row"><span>{{r.text}}</span>{% if r.points is not none %}<span class="dim">{{r.points}}{% if r.out_of %} of {{r.out_of}}{% endif %}</span>{% endif %}</div>{% else %}Not scored yet. Refresh in a moment.{% endfor %}</div>
 {% for f in c.facts.get('red_flags',[]) %}<div class="card note"><b class="stop">Warning:</b> {{f.why}}<blockquote>{{f.quote}}</blockquote></div>{% endfor %}
